@@ -64,7 +64,7 @@ function dailyBudgetMicro(): number {
 
 function dailyPerIp(): number {
   const parsed = Number.parseInt(process.env.SCRAPE_DAILY_PER_IP ?? "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 5;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 3;
 }
 
 /**
