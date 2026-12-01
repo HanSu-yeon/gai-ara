@@ -5,6 +5,7 @@ import {
   pgTable,
   text,
   timestamp,
+  jsonb,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -356,6 +357,18 @@ export const targetChallenges = pgTable("target_challenges", {
    * 수집 작업이 끝날 때마다 다시 계산해 저장하고, 화면은 이 값만 읽는다.
    */
   resultDistance: integer("result_distance"),
+  /**
+   * 2026-12-01 공개 챌린지 그래프: 대상까지 길이 있는 멤버 수. 화면에는 집계 숫자로만
+   * 나가고, 누가 이어졌는지는 내보내지 않는다. `result_distance`와 같이 다시 계산한다.
+   */
+  resultReachedCount: integer("result_reached_count").notNull().default(0),
+  /**
+   * 2026-12-01 공개 챌린지 귤밭: 공개해도 되는 "거리 묶음"(`apps/web/lib/distance-groups.ts`).
+   * 참여자 10명 이상, 묶음마다 3명 이상, 새 참여자 3명이 쌓일 때만 갱신한다. 조건을 못 넘으면 null.
+   * 누가 어느 묶음인지는 저장하지 않는다.
+   */
+  distanceGroups: jsonb("distance_groups").$type<Array<{ depth: number; count: number }>>(),
+  distanceGroupsAt: timestamp("distance_groups_at", { withTimezone: true }),
   resultComputedAt: timestamp("result_computed_at", { withTimezone: true }),
   /**
    * 2026-12-01 공개/혼자보기 분리. `public`은 여러 사람이 함께 찾는 챌린지로 대상당

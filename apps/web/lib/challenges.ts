@@ -14,6 +14,10 @@ export interface ChallengeDetail {
   creatorParticipantId: string | null;
   /** 2026-12-01 v3: 저장된 수집 그래프 거리. null이면 찾는 중. */
   resultDistance: number | null;
+  /** 대상까지 길이 있는 멤버 수(공개 챌린지 그래프 집계). */
+  resultReachedCount: number;
+  /** 공개해도 되는 거리 묶음. 조건을 못 넘으면 null(`lib/distance-groups.ts`). */
+  distanceGroups: Array<{ depth: number; count: number }> | null;
   visibility: "public" | "private";
 }
 
@@ -50,8 +54,28 @@ export async function createChallenge(
   targetInstagramUsernameHash: string,
   targetInstagramUsernameMasked: string,
   visibility: "public" | "private",
+  memberHash?: string,
 ): Promise<CreateChallengeResult> {
   const db = getDb();
+
+  // 혼자보기는 같은 사람이 같은 대상으로 다시 제출하면 새로 만들지 않고 기존 것을 연다.
+  if (visibility === "private" && memberHash) {
+    const [existing] = await db
+      .select({ token: targetChallenges.token, displayName: targetChallenges.displayName })
+      .from(targetChallenges)
+      .innerJoin(challengeMembers, eq(challengeMembers.challengeId, targetChallenges.id))
+      .where(
+        and(
+          eq(targetChallenges.visibility, "private"),
+          eq(targetChallenges.targetInstagramUsernameHash, targetInstagramUsernameHash),
+          eq(challengeMembers.accountHash, memberHash),
+        ),
+      )
+      .orderBy(desc(targetChallenges.createdAt))
+      .limit(1);
+    if (existing) return { status: "duplicate", token: existing.token, displayName: existing.displayName };
+  }
+
   const token = randomBytes(16).toString("hex");
 
   // 2026-12-01 v3: 로그인이 없어 만든 사람을 남기지 않는다. 만든 사람이 내
@@ -297,6 +321,8 @@ export async function getChallengeByToken(token: string): Promise<ChallengeDetai
       targetInstagramUsernameMasked: targetChallenges.targetInstagramUsernameMasked,
       creatorParticipantId: targetChallenges.creatorParticipantId,
       resultDistance: targetChallenges.resultDistance,
+      resultReachedCount: targetChallenges.resultReachedCount,
+      distanceGroups: targetChallenges.distanceGroups,
       visibility: targetChallenges.visibility,
     })
     .from(targetChallenges)

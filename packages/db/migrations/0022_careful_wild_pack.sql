@@ -1,0 +1,1 @@
+ALTER TABLE "target_challenges" ADD COLUMN "result_reached_count" integer DEFAULT 0 NOT NULL;

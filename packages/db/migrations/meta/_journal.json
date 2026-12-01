@@ -155,6 +155,20 @@
       "when": 1796100500105,
       "tag": "0021_lazy_the_hand",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796111540922,
+      "tag": "0022_careful_wild_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796114662542,
+      "tag": "0023_brave_ezekiel_stane",
+      "breakpoints": true
     }
   ]
 }

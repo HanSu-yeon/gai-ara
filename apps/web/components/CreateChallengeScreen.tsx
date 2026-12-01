@@ -117,7 +117,7 @@ export default function CreateChallengeScreen() {
           {submitting ? "인스타 계정을 확인하고 있어요…" : "공개 챌린지 만들기"}
         </button>
         {submitting && <p className="status-caption">최대 1분 정도 걸릴 수 있어요.</p>}
-        <p className="status-caption">비밀번호는 묻지 않아요. 건너건너 이어지는 중간 사람은 공개되지 않아요.</p>
+        <p className="status-caption">건너건너 이어지는 중간 사람은 공개되지 않아요.</p>
       </form>
       <a href="/opt-out" className="text-link text-xs mt-4">내 계정이 쓰이지 않게 하고 싶어요</a>
     </main>

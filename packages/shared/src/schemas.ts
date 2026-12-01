@@ -421,6 +421,13 @@ export const scrapedChallengeInfoSchema = z.object({
   status: z.enum(["searching", "found"]),
   distance: z.number().int().nonnegative().nullable(),
   participantCount: z.number().int().nonnegative(),
+  /** 대상까지 길이 있는 참여자 수. 집계 숫자만 내보내고 누구인지는 내보내지 않는다. */
+  reachedCount: z.number().int().nonnegative(),
+  /**
+   * 공개해도 되는 거리 묶음(묶음마다 3명 이상, 참여자 10명 이상, 일괄 갱신). 혼자보기이거나 조건을
+   * 못 넘으면 null. 누가 어느 묶음인지는 담지 않는다.
+   */
+  distanceGroups: z.array(z.object({ depth: z.number().int().positive(), count: z.number().int().positive() })).nullable(),
 });
 export type ScrapedChallengeInfo = z.infer<typeof scrapedChallengeInfoSchema>;
 

@@ -15,6 +15,7 @@ import { computeMutuals } from "@gai-ara/ig-parser";
 import { collectRelationUsernames, costPerRequestMicro, fetchProfile, maxPages } from "./hiker";
 import { hashInstagramUsername } from "./instagram-identity";
 import { shortestDistance, type NeighborFetcher } from "./scraped-graph";
+import { groupDistances, MIN_PARTICIPANTS, shouldPublishGroups } from "./distance-groups";
 
 /**
  * 2026-12-01 수집 그래프 v3 — 수집 작업, 캐시, 비용·요청 제한, 거리 재계산.
@@ -491,9 +492,43 @@ export async function computeDistance(starts: string[], targetHash: string): Pro
 
 async function storeChallengeResult(challengeId: string, targetHash: string): Promise<void> {
   const db = getDb();
-  const members = await db.select({ hash: challengeMembers.accountHash }).from(challengeMembers).where(eq(challengeMembers.challengeId, challengeId));
+  const members = await db
+    .select({ hash: challengeMembers.accountHash, joinedAt: challengeMembers.joinedAt })
+    .from(challengeMembers)
+    .where(eq(challengeMembers.challengeId, challengeId));
   const distance = members.length > 0 ? await computeDistance(members.map((m) => m.hash), targetHash) : null;
-  await db.update(targetChallenges).set({ resultDistance: distance, resultComputedAt: new Date() }).where(eq(targetChallenges.id, challengeId));
+  // 공개 챌린지 귤밭의 "대상에게 이어진 사람" 수와 거리 묶음. 멤버마다 따로 찾는다. 전체에서 길이
+  // 없으면 아무도 이어지지 않았으므로 건너뛴다. 누가 이어졌는지, 누가 몇 다리인지는 저장하지 않는다.
+  const reachedDistances: number[] = [];
+  let targetIsMember = 0;
+  if (distance !== null) {
+    for (const member of members) {
+      if (member.hash === targetHash) {
+        targetIsMember = 1;
+        continue;
+      }
+      const own = await computeDistance([member.hash], targetHash);
+      if (own !== null) reachedDistances.push(own);
+    }
+  }
+  const [current] = await db
+    .select({ groupsAt: targetChallenges.distanceGroupsAt })
+    .from(targetChallenges)
+    .where(eq(targetChallenges.id, challengeId))
+    .limit(1);
+  const previousAt = current?.groupsAt ?? null;
+  const newMembers = previousAt ? members.filter((m) => m.joinedAt > previousAt).length : members.length;
+  // 거리 묶음은 조건(`distance-groups.ts`)을 넘을 때만 일괄로 갱신한다. 10명 아래로 줄면 내린다.
+  const groupsUpdate =
+    members.length < MIN_PARTICIPANTS
+      ? { distanceGroups: null, distanceGroupsAt: null }
+      : shouldPublishGroups(members.length, newMembers, previousAt !== null)
+        ? { distanceGroups: groupDistances(reachedDistances), distanceGroupsAt: new Date() }
+        : {};
+  await db
+    .update(targetChallenges)
+    .set({ resultDistance: distance, resultReachedCount: reachedDistances.length + targetIsMember, resultComputedAt: new Date(), ...groupsUpdate })
+    .where(eq(targetChallenges.id, challengeId));
 }
 
 /** 시작점만 바뀐 챌린지 하나를 다시 계산한다(캐시된 계정이 참여했을 때). */

@@ -18,7 +18,7 @@ export const maxDuration = 300;
  * 2026-12-01 수집 그래프 v3 — 로그인 없이 챌린지를 만든다.
  *
  * - `private`(혼자보기, 기본): "나와 이 사람 몇 다리". 내 아이디가 필요하고, 목록에
- *   오르지 않으며, 같은 대상으로 여러 개 만들 수 있다.
+ *   오르지 않는다. 같은 사람이 같은 대상으로 다시 제출하면 기존 혼자보기를 연다.
  * - `public`: 여러 사람이 함께 찾는 챌린지. 대상당 1개라 이미 있으면 그것을 쓰고,
  *   대상 계정 확인을 통과해야 목록에 오른다.
  *
@@ -47,7 +47,8 @@ export async function POST(request: NextRequest) {
   const requesterIpHash = hashRequesterIp(request.headers);
   // 이름을 안 적으면(첫 화면의 빠른 확인) 마스킹된 아이디를 이름으로 쓴다. 평문 아이디를
   // 이름 칸에 넣으면 DB에 평문이 남으므로 그렇게 하지 않는다.
-  const created = await createChallenge(displayName ?? targetMasked, targetHash, targetMasked, visibility);
+  const memberHash = myUsername ? hashInstagramUsername(myUsername) : undefined;
+  const created = await createChallenge(displayName ?? targetMasked, targetHash, targetMasked, visibility, memberHash);
   const challenge = await getChallengeByToken(created.token);
   if (!challenge) throw new Error("challenge missing after create");
 
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
   // 혼자보기에서 2다리 안에 길이 없으면 3다리까지 찾아본다(기본 꺼짐, `deep-search.ts`).
   // 예산이 모자라면 예약되지 않고 건너뛴다.
   const deepJobId =
-    isDeepSearchEnabled() && visibility === "private" && myUsername && member && member.kind !== "rejected"
+    isDeepSearchEnabled() && visibility === "private" && created.status === "created" && myUsername && member && member.kind !== "rejected"
       ? await reserveDeepSearch({ challengeId: challenge.id, memberHash: member.hash, requesterIpHash })
       : null;
 

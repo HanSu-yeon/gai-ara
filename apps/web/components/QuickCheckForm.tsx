@@ -71,9 +71,9 @@ export function QuickCheckForm() {
       />
       {error && <div role="alert" className="error-message"><p>{error}</p></div>}
       <button type="submit" className="primary-button mt-6" disabled={submitting}>
-        {submitting ? "인스타 계정을 확인하고 있어요…" : "몇 다리인지 확인하기"}
+        {submitting ? "인스타 계정을 확인하고 있어요…" : "내 연결 찾아보기"}
       </button>
-      <p className="status-caption">비밀번호는 묻지 않아요. 중간 사람은 공개되지 않아요.</p>
+      <p className="status-caption">중간 사람은 공개되지 않아요.</p>
       {submitting && <AdfitBanner slot="wait" className="mt-4" />}
     </form>
   );
