@@ -228,8 +228,17 @@ export default function TargetChallengeScreen() {
           </p>
           <TargetMaskedUsername masked={info.targetInstagramUsernameMasked} displayName={info.displayName} />
           <ChallengePathStrip startLabel={isPrivate ? "나" : "우리"} targetDisplayName={info.displayName} distance={shownDistance as number} />
-          {/* 공개 챌린지 결과는 내 거리가 아니라 참여자 중 가장 가까운 사람 기준이다. */}
-          {!isPrivate && <p className="status-caption">참여한 사람 중 가장 가까운 사람 기준이에요.</p>}
+          {/*
+            공개 챌린지 결과는 여러 사람이 보탠 연결로 함께 찾은 길이다(2026-12-01). 실제 최단
+            경로는 참여자 한 명에서 출발하고 나머지 참여자는 길에 없을 수 있어서 작게 덧붙인다.
+            내 거리는 아래 "내 결과"에 따로 보여준다.
+          */}
+          {!isPrivate && (
+            <>
+              <p className="status-caption">{info.participantCount}명이 보탠 연결로 건너건너 닿았어요.</p>
+              <p className="fine-print">참여한 모든 사람이 이 길에 있는 건 아니에요.</p>
+            </>
+          )}
         </>
       ) : (
         <>
@@ -270,7 +279,7 @@ export default function TargetChallengeScreen() {
           )}
         </>
       )}
-      {!isPrivate && <p className="status-caption">{info.participantCount}명이 연결을 보탰어요.</p>}
+      {!isPrivate && !found && <p className="status-caption">{info.participantCount}명이 연결을 보탰어요.</p>}
 
       <JoinSection
         join={join}
@@ -356,9 +365,7 @@ function JoinSection({
     return (
       <>
         <MemberResultNote result={join.result} displayName={displayName} showDistance={!isPrivate} />
-        {isPrivate && (
-          <button type="button" className="text-link text-xs mt-2" onClick={onOpen}>다른 아이디로 확인하기</button>
-        )}
+        <button type="button" className="text-link text-xs mt-2" onClick={onOpen}>다른 아이디로 확인하기</button>
       </>
     );
   }
@@ -410,15 +417,19 @@ function MemberResultNote({
 }: {
   result: MemberResult | null;
   displayName: string;
-  /** 혼자보기는 제목이 이미 내 거리라 같은 말을 반복하지 않는다. */
+  /**
+   * 공개 챌린지에서 "내 결과"를 보여줄지. 챌린지 결과(우리)와 내 거리를 나눠 보여줘야
+   * "챌린지는 찾았는데 나는 아직"이 드러난다. 혼자보기는 제목이 이미 내 거리라 끈다.
+   */
   showDistance: boolean;
 }) {
   if (!result) return <p className="viewer-distance-note mt-5">연결을 보탰어요.</p>;
   return (
     <div className="mt-5">
-      {/* 길이 없을 때는 위 제목과 안내가 이미 설명하므로 같은 말을 반복하지 않는다. */}
-      {showDistance && result.distance !== null && (
-        <p className="viewer-distance-note">나는 {formatConnectionPhrase(result.distance)}</p>
+      {showDistance && (
+        <p className="viewer-distance-note">
+          내 결과: {result.distance !== null ? formatConnectionPhrase(result.distance) : "아직 나와 이어지는 길은 없어요."}
+        </p>
       )}
       {result.commonMutuals !== null && result.commonMutuals > 0 && (
         <p className="status-caption">{displayName}님과 같이 아는 사람이 {result.commonMutuals}명 있어요.</p>

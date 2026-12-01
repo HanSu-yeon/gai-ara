@@ -10,7 +10,8 @@ const MAX_INDIVIDUAL_DOTS = 3;
  *
  * 2026-12-01: 예전에는 대상 바로 앞 연결자를 여러 갈래(fan-out)로 펼쳤는데, 수집 그래프 v3는
  * 그 인원을 계산하지 않아 늘 1명짜리 괄호만 남았다. 점 하나가 괄호에 싸여 다른 의미가 있는
- * 것처럼 보였으므로 점만 그린다.
+ * 것처럼 보였으므로 점만 그린다. 중간 사람은 챌린지에 참여하지 않은 사람일 수도 있어서
+ * 점선 점으로 "누군지 모르는 사람"처럼 그린다(시안 C).
  */
 export function ChallengePathStrip({
   startLabel,
@@ -43,7 +44,7 @@ export function ChallengePathStrip({
         <Fragment key={i}>
           <span className="mini-path-line" />
           <div className="mini-path-item">
-            {slot.type === "dot" ? <span className="mini-path-dot" /> : <span className="challenge-path-chip">+{slot.count}</span>}
+            {slot.type === "dot" ? <span className="mini-path-dot challenge-path-unknown" /> : <span className="challenge-path-chip">+{slot.count}</span>}
           </div>
         </Fragment>
       ))}
