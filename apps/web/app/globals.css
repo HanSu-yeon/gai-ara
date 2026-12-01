@@ -93,12 +93,6 @@ h1 em { color:var(--color-tangerine); font-style:normal; }
 .challenge-path-strip .mini-path-caption { max-width:64px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .challenge-path-chip { display:flex; align-items:center; justify-content:center; min-width:26px; height:20px; padding:0 7px; border-radius:99px; background:var(--color-pale-mint); border:1.6px solid #8eb49d; font-size:11px; font-weight:800; color:#1e5f42; }
 .last-connector-header { margin-top:18px; font-size:13px; font-weight:700; color:#18563a; }
-.challenge-fanout { display:flex; align-items:center; flex-shrink:0; }
-.challenge-fanout-branches { display:flex; flex-direction:column; gap:5px; padding:5px 0; margin:0 2px; border-left:2px solid #d3cdbd; border-right:2px solid #d3cdbd; }
-.challenge-fanout-branch { display:flex; align-items:center; gap:4px; padding:0 5px; }
-.challenge-fanout-branch-line { width:7px; height:2px; border-radius:2px; background:#d3cdbd; flex-shrink:0; }
-.challenge-fanout-node { display:flex; flex-direction:column; align-items:center; gap:2px; }
-.challenge-fanout-name { font-size:9.5px; font-weight:700; color:#8a8c87; max-width:44px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .login-page .brand-header { margin-bottom:10px; }
 .login-content { display:flex; flex-direction:column; align-items:center; }
 .login-character { width:156px; height:168px; margin:8px auto 16px; }

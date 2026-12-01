@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { CreateScrapedChallengeResult } from "@gai-ara/shared";
 import { BrandHeader, Character } from "@/components/Brand";
 import { trackEvent } from "@/lib/analytics";
-import { postJson, savePendingJoin } from "@/lib/join-client";
+import { postJson, saveMyUsername, savePendingJoin } from "@/lib/join-client";
 
 /**
  * `/create` — 2026-12-01 수집 그래프 v3. 로그인 없이 대상 이름과 인스타
@@ -42,6 +42,7 @@ export default function CreateChallengeScreen() {
         with_member: Boolean(myUsername.trim()),
       });
       if (result.join) savePendingJoin(result.token, result.join);
+      if (myUsername.trim()) saveMyUsername(result.token, myUsername.trim());
       router.push(`/t/${result.token}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "챌린지를 만들지 못했어요. 잠시 후 다시 시도해주세요.");

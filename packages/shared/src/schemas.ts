@@ -405,6 +405,13 @@ export const createScrapedChallengeResultSchema = z.object({
 export type CreateScrapedChallengeResult = z.infer<typeof createScrapedChallengeResultSchema>;
 
 export const joinScrapedChallengeSchema = z.object({ myUsername: instagramUsernameInputSchema });
+
+/**
+ * 혼자보기에서 길을 못 찾았을 때 "공개 챌린지로 함께 찾기". 같은 대상의 공개 챌린지로
+ * 옮기고 내 아이디를 바로 참여시킨다. 응답의 token은 그 공개 챌린지다.
+ */
+export const goPublicResultSchema = z.object({ token: z.string(), join: joinProgressSchema });
+export type GoPublicResult = z.infer<typeof goPublicResultSchema>;
 export const challengeProgressRequestSchema = z.object({ jobIds: z.array(z.string().uuid()).min(1).max(4) });
 
 export const scrapedChallengeInfoSchema = z.object({

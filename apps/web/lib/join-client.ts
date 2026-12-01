@@ -1,6 +1,6 @@
 "use client";
 
-import type { JoinProgress } from "@gai-ara/shared";
+import type { JoinProgress, MemberResult } from "@gai-ara/shared";
 
 /**
  * 2026-12-01 수집 그래프 v3 — `/create`에서 시작한 참여를 `/t/{token}`이 이어받기
@@ -22,6 +22,52 @@ export function takePendingJoin(token: string): JoinProgress | null {
     const raw = sessionStorage.getItem(key(token));
     sessionStorage.removeItem(key(token));
     return raw ? (JSON.parse(raw) as JoinProgress) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 혼자보기는 챌린지 전체 거리(참여자 중 가장 가까운 사람 기준)가 아니라 이 기기에서
+ * 확인한 내 거리만 보여준다. 로그인이 없으므로 내 결과는 이 브라우저에만 남긴다.
+ * 아이디는 담지 않고 거리와 공통 맞팔 수만 담는다.
+ */
+const resultKey = (token: string) => `gai-ara:my-result:${token}`;
+
+export function saveMyResult(token: string, result: MemberResult): void {
+  try {
+    localStorage.setItem(resultKey(token), JSON.stringify(result));
+  } catch {
+    // 저장 실패 — 다시 열면 아이디를 한 번 더 넣으면 된다.
+  }
+}
+
+export function loadMyResult(token: string): MemberResult | null {
+  try {
+    const raw = localStorage.getItem(resultKey(token));
+    return raw ? (JSON.parse(raw) as MemberResult) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * "공개 챌린지로 함께 찾기"에서 내 아이디를 다시 묻지 않으려고, 이 챌린지에서 입력한
+ * 내 아이디를 이 브라우저에만 남긴다. 서버로는 버튼을 누를 때만 다시 보낸다.
+ */
+const usernameKey = (token: string) => `gai-ara:my-username:${token}`;
+
+export function saveMyUsername(token: string, username: string): void {
+  try {
+    localStorage.setItem(usernameKey(token), username);
+  } catch {
+    // 저장 실패 — 공개 전환 버튼만 안 보일 뿐이다.
+  }
+}
+
+export function loadMyUsername(token: string): string | null {
+  try {
+    return localStorage.getItem(usernameKey(token));
   } catch {
     return null;
   }

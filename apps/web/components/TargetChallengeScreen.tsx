@@ -1,15 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import type { JoinProgress, MemberResult, ScrapedChallengeInfo } from "@gai-ara/shared";
+import type { GoPublicResult, JoinProgress, MemberResult, ScrapedChallengeInfo } from "@gai-ara/shared";
 import { BrandHeader, Centered, Character, StatusMessage } from "@/components/Brand";
 import { ChallengePathStrip } from "@/components/ChallengePathStrip";
 import { AdfitBanner } from "@/components/AdfitBanner";
 import { formatConnectionHeadline, formatConnectionPhrase } from "@/lib/distance-copy";
 import { trackEvent } from "@/lib/analytics";
-import { postJson, takePendingJoin } from "@/lib/join-client";
+import { loadMyResult, loadMyUsername, postJson, saveMyResult, saveMyUsername, savePendingJoin, takePendingJoin } from "@/lib/join-client";
 
 type LoadStatus = "loading" | "not-found" | "error" | "ready";
 type JoinState =
@@ -35,6 +35,7 @@ const MAX_POLL_ERRORS = 3;
 export default function TargetChallengeScreen() {
   const params = useParams<{ token: string }>();
   const token = params.token;
+  const router = useRouter();
 
   const [status, setStatus] = useState<LoadStatus>("loading");
   const [info, setInfo] = useState<ScrapedChallengeInfo | null>(null);
@@ -42,6 +43,8 @@ export default function TargetChallengeScreen() {
   const [join, setJoin] = useState<JoinState>({ kind: "form", error: null });
   const [myUsername, setMyUsername] = useState("");
   const [sharing, setSharing] = useState(false);
+  const [savedUsername, setSavedUsername] = useState<string | null>(null);
+  const [goPublic, setGoPublic] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const pendingLoaded = useRef(false);
 
   const loadInfo = useCallback(
@@ -64,6 +67,7 @@ export default function TargetChallengeScreen() {
       if (progress.state === "running") setJoin({ kind: "running", jobIds: progress.jobIds, partial: progress.partial });
       else if (progress.state === "done") {
         setJoin({ kind: "done", result: progress.result });
+        if (progress.result) saveMyResult(token, progress.result);
         trackEvent("challenge_join_done", { found: progress.result?.distance != null });
         void loadInfo();
       } else if (progress.state === "failed") {
@@ -73,15 +77,20 @@ export default function TargetChallengeScreen() {
         setJoin({ kind: "form", error: progress.message });
       }
     },
-    [loadInfo],
+    [loadInfo, token],
   );
 
   useEffect(() => {
     void loadInfo();
     if (!pendingLoaded.current) {
       pendingLoaded.current = true;
+      setSavedUsername(loadMyUsername(token));
       const pending = takePendingJoin(token);
       if (pending) applyProgress(pending);
+      else {
+        const saved = loadMyResult(token);
+        if (saved) setJoin({ kind: "done", result: saved });
+      }
     }
   }, [token, loadInfo, applyProgress]);
 
@@ -129,10 +138,26 @@ export default function TargetChallengeScreen() {
     setJoin({ kind: "submitting" });
     try {
       const progress = await postJson<JoinProgress>(`/api/challenges/${token}/join`, { myUsername: myUsername.trim() });
+      saveMyUsername(token, myUsername.trim());
+      setSavedUsername(myUsername.trim());
       trackEvent("challenge_join", { source: "challenge" });
       applyProgress(progress);
     } catch (err) {
       setJoin({ kind: "form", error: err instanceof Error ? err.message : "참여하지 못했어요." });
+    }
+  }
+
+  async function handleGoPublic() {
+    if (!savedUsername) return;
+    setGoPublic({ busy: true, error: null });
+    try {
+      const result = await postJson<GoPublicResult>(`/api/challenges/${token}/go-public`, { myUsername: savedUsername });
+      trackEvent("challenge_go_public");
+      savePendingJoin(result.token, result.join);
+      saveMyUsername(result.token, savedUsername);
+      router.push(`/t/${result.token}`);
+    } catch (err) {
+      setGoPublic({ busy: false, error: err instanceof Error ? err.message : "공개 챌린지로 옮기지 못했어요." });
     }
   }
 
@@ -143,7 +168,9 @@ export default function TargetChallengeScreen() {
       if (navigator.share) {
         // `text`를 함께 넘기지 않는다 — 데스크톱 공유 시트의 "복사"가 text와 url을
         // 합쳐 클립보드에 넣어 링크가 깨진다. 문구는 OG 태그가 맡는다.
-        await navigator.share({ title: `우리 진짜 ${info?.displayName ?? ""}까지 닿을 수 있을까?`.trim(), url });
+        const name = info?.displayName ?? "";
+        const title = info?.visibility === "private" ? `나랑 ${name} 몇 다리일까?` : `우리 진짜 ${name}까지 닿을 수 있을까?`;
+        await navigator.share({ title, url });
       } else {
         await navigator.clipboard.writeText(url);
       }
@@ -178,10 +205,15 @@ export default function TargetChallengeScreen() {
     );
   }
 
-  const found = info.status === "found" && info.distance !== null;
   const isPrivate = info.visibility === "private";
   const stillSearching = join.kind === "running" || join.kind === "submitting";
-  const headline = found ? formatConnectionHeadline(info.distance as number) : null;
+  // 혼자보기는 내 거리만 쓴다. 챌린지 거리는 링크로 들어온 다른 사람 기준일 수 있어서,
+  // 중간 사람이 참여하면 내가 대상과 바로 아는 것처럼 보였다(2026-12-01).
+  const myResult = join.kind === "done" ? join.result : join.kind === "running" ? join.partial ?? null : null;
+  const shownDistance = isPrivate ? myResult?.distance ?? null : info.status === "found" ? info.distance : null;
+  const found = shownDistance !== null;
+  const headline = found ? formatConnectionHeadline(shownDistance) : null;
+  const showGoPublic = isPrivate && join.kind === "done" && !found && savedUsername !== null;
 
   return (
     <main className="brand-page">
@@ -195,7 +227,9 @@ export default function TargetChallengeScreen() {
             {headline.top} {headline.bottom === "아는 사이" ? "이어지는 길을 발견했어요" : headline.bottom}
           </p>
           <TargetMaskedUsername masked={info.targetInstagramUsernameMasked} displayName={info.displayName} />
-          <ChallengePathStrip targetDisplayName={info.displayName} distance={info.distance as number} lastConnectorCount={1} visibleLastConnectorNames={[]} />
+          <ChallengePathStrip startLabel={isPrivate ? "나" : "우리"} targetDisplayName={info.displayName} distance={shownDistance as number} />
+          {/* 공개 챌린지 결과는 내 거리가 아니라 참여자 중 가장 가까운 사람 기준이다. */}
+          {!isPrivate && <p className="status-caption">참여한 사람 중 가장 가까운 사람 기준이에요.</p>}
         </>
       ) : (
         <>
@@ -230,7 +264,7 @@ export default function TargetChallengeScreen() {
             <>
               <p className="subtitle">{isPrivate ? "아직 길을 못 찾았어요." : "아직 가는 길을 찾고 있어요."}</p>
               <p className="status-caption">
-                친구들이 확인할수록 더 먼 길도 찾을 수 있어요.
+                서비스에 참여하는 사람이 많을수록 더 먼 길도 찾을 수 있어요.
               </p>
             </>
           )}
@@ -245,9 +279,24 @@ export default function TargetChallengeScreen() {
         onOpen={() => setJoin({ kind: "form", error: null })}
         onSubmit={handleJoin}
         displayName={info.displayName}
+        isPrivate={isPrivate}
       />
 
-      <button type="button" className={join.kind === "done" ? "primary-button mt-5" : "public-challenges-more mt-4"} onClick={handleShareChallenge} disabled={sharing}>
+      {/*
+        2026-12-01: 혼자보기에서 길을 못 찾으면 같은 대상의 공개 챌린지로 옮겨 다른 사람의
+        연결을 보탤 수 있게 한다. 입력한 아이디로 바로 참여시킨다(`go-public` 라우트).
+      */}
+      {showGoPublic && (
+        <section className="mt-5">
+          <button type="button" className="primary-button" onClick={handleGoPublic} disabled={goPublic.busy}>
+            {goPublic.busy ? "옮기는 중…" : "공개 챌린지로 함께 찾기"}
+          </button>
+          <p className="status-caption">공개 챌린지는 {info.displayName} 이름과 가린 아이디로 목록에 올라가요.</p>
+          {goPublic.error && <p className="error-message" role="alert">{goPublic.error}</p>}
+        </section>
+      )}
+
+      <button type="button" className={join.kind === "done" && !showGoPublic ? "primary-button mt-5" : "public-challenges-more mt-4"} onClick={handleShareChallenge} disabled={sharing}>
         {sharing ? "공유하는 중…" : isPrivate ? "링크 공유하기" : "챌린지 공유하기"}
       </button>
       <Link href="/create" className="text-link text-xs mt-4">다른 사람으로 만들어보기 →</Link>
@@ -263,6 +312,7 @@ function JoinSection({
   onOpen,
   onSubmit,
   displayName,
+  isPrivate,
 }: {
   join: JoinState;
   myUsername: string;
@@ -270,12 +320,13 @@ function JoinSection({
   onOpen: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   displayName: string;
+  isPrivate: boolean;
 }) {
   if (join.kind === "running" && join.partial) {
     // 1~2다리 결과를 먼저 보여주고, 3다리 검사는 이어서 기다린다.
     return (
       <>
-        <MemberResultNote result={join.partial} displayName={displayName} />
+        <MemberResultNote result={join.partial} displayName={displayName} showDistance={!isPrivate} />
         <section className="analysis-state mt-4" role="status" aria-live="polite">
           <div className="progress-track" />
           <p className="status-caption">
@@ -302,7 +353,14 @@ function JoinSection({
     );
   }
   if (join.kind === "done") {
-    return <MemberResultNote result={join.result} displayName={displayName} />;
+    return (
+      <>
+        <MemberResultNote result={join.result} displayName={displayName} showDistance={!isPrivate} />
+        {isPrivate && (
+          <button type="button" className="text-link text-xs mt-2" onClick={onOpen}>다른 아이디로 확인하기</button>
+        )}
+      </>
+    );
   }
   if (join.kind === "failed") {
     return (
@@ -345,12 +403,21 @@ function JoinSection({
  * 있을 때만 나온다. 길이 없으면 실패처럼 보이지 않게, 실시간으로는 2다리까지 찾고
  * 3다리 이상은 쌓인 데이터로 찾는다는 걸 알린다.
  */
-function MemberResultNote({ result, displayName }: { result: MemberResult | null; displayName: string }) {
+function MemberResultNote({
+  result,
+  displayName,
+  showDistance,
+}: {
+  result: MemberResult | null;
+  displayName: string;
+  /** 혼자보기는 제목이 이미 내 거리라 같은 말을 반복하지 않는다. */
+  showDistance: boolean;
+}) {
   if (!result) return <p className="viewer-distance-note mt-5">연결을 보탰어요.</p>;
   return (
     <div className="mt-5">
       {/* 길이 없을 때는 위 제목과 안내가 이미 설명하므로 같은 말을 반복하지 않는다. */}
-      {result.distance !== null && (
+      {showDistance && result.distance !== null && (
         <p className="viewer-distance-note">나는 {formatConnectionPhrase(result.distance)}</p>
       )}
       {result.commonMutuals !== null && result.commonMutuals > 0 && (

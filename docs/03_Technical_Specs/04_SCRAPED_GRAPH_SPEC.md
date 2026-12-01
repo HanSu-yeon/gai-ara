@@ -66,6 +66,14 @@ production 마이그레이션과 배포는 아직 하지 않았다. `AGENTS.md` 
 - 중간 사람은 어떤 형태로도 드러내지 않는다. 시작점이 된 참여자도 드러내지 않는다.
 - 내가 참여한 직후라면 "내 연결로 N다리"처럼 내 기준 거리를 함께 보여줄 수 있다
   (방금 입력한 사람에게만, 응답 1회).
+- 혼자보기(2026-12-01): 챌린지 거리(참여자 중 가장 가까운 사람 기준)를 보여주지 않고,
+  이 기기에서 입력한 내 거리만 보여준다. 혼자보기 링크로 들어온 중간 사람이 참여하면
+  챌린지 거리가 줄어, 내가 대상과 바로 아는 것처럼 보였기 때문이다. 내 거리와 입력한
+  아이디는 브라우저(localStorage)에만 남긴다. 화면 문구도 "우리"가 아니라 "나" 기준이다.
+- 혼자보기에서 길을 못 찾으면 "공개 챌린지로 함께 찾기"를 보여준다. 혼자보기를 공개로
+  바꾸지 않고, 같은 대상의 공개 챌린지(없으면 새로 만들어 바로 목록에 올림)에 버튼을
+  누른 사람의 아이디만 참여시킨 뒤 그 화면으로 옮긴다. 혼자보기 링크로 참여한 다른
+  사람은 옮기지 않는다. 버튼 아래에 이름과 가린 아이디로 목록에 오른다고 알린다.
 
 ## 4. 그래프 모델
 
@@ -177,6 +185,7 @@ challenge_members                        -- 시작점(인스타 해시)
 | :-- | :-- | :-- |
 | `POST /api/challenges` | `{ displayName, targetUsername, myUsername? }` | `{ status: created \| duplicate, token, displayName, join? }` |
 | `POST /api/challenges/{token}/join` | `{ myUsername }` | `JoinProgress` |
+| `POST /api/challenges/{token}/go-public` | `{ myUsername }` (혼자보기에서만) | `{ token, join: JoinProgress }` |
 | `POST /api/challenges/{token}/progress` | `{ jobIds }` | `JoinProgress` (`running` / `done` / `rejected` / `failed`) |
 | `GET /api/challenges/{token}` | | `{ displayName, targetMasked, status, distance, participantCount }` |
 | `POST /api/opt-out` | `{ username }` | `{ ok: true }` |

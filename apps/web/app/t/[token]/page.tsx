@@ -37,7 +37,13 @@ export async function generateMetadata({
     try {
       const { token } = await params;
       const info = await getChallengePublicInfo(token);
-      if (info) shareTitle = `우리 진짜 ${info.displayName}까지 닿을 수 있을까? · 가이 알아?`;
+      // 혼자보기 링크를 받은 사람은 자기 기준으로 보므로 "우리"가 아니라 "나"로 묻는다.
+      if (info) {
+        shareTitle =
+          info.visibility === "private"
+            ? `나랑 ${info.displayName} 몇 다리일까? · 가이 알아?`
+            : `우리 진짜 ${info.displayName}까지 닿을 수 있을까? · 가이 알아?`;
+      }
     } catch {
       // 조회 실패 시 기본 문구 그대로 — 미리보기 때문에 페이지가 죽지 않게 한다.
     }

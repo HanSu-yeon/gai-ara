@@ -138,10 +138,12 @@ export async function hasJoinedChallenge(challengeId: string, participantId: str
 }
 
 /** 비로그인 상태에서도 보여줄 수 있는 최소 정보 — 대상 해시나 만든 사람 신원은 포함하지 않는다. */
-export async function getChallengePublicInfo(token: string): Promise<{ displayName: string } | null> {
+export async function getChallengePublicInfo(
+  token: string,
+): Promise<{ displayName: string; visibility: "public" | "private" } | null> {
   const db = getDb();
   const [row] = await db
-    .select({ displayName: targetChallenges.displayName })
+    .select({ displayName: targetChallenges.displayName, visibility: targetChallenges.visibility })
     .from(targetChallenges)
     .where(eq(targetChallenges.token, token))
     .limit(1);

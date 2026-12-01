@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { CreateScrapedChallengeResult } from "@gai-ara/shared";
 import { AdfitBanner } from "@/components/AdfitBanner";
 import { trackEvent } from "@/lib/analytics";
-import { postJson, savePendingJoin } from "@/lib/join-client";
+import { postJson, saveMyUsername, savePendingJoin } from "@/lib/join-client";
 
 /**
  * 첫 화면의 빠른 확인 — 2026-12-01 첫 화면 단순화. 입력칸 두 개(내 아이디, 궁금한 사람
@@ -35,6 +35,7 @@ export function QuickCheckForm() {
       });
       trackEvent("quick_check_submit");
       if (result.join) savePendingJoin(result.token, result.join);
+      saveMyUsername(result.token, myUsername.trim());
       router.push(`/t/${result.token}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "확인하지 못했어요. 잠시 후 다시 시도해주세요.");
