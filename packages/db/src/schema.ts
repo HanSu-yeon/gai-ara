@@ -508,7 +508,7 @@ export const igConfirmedMutuals = pgTable("ig_confirmed_mutuals", {
 }));
 
 export const scrapeJobStatus = ["starting", "running", "done", "failed"] as const;
-export const scrapeJobRole = ["target", "member"] as const;
+export const scrapeJobRole = ["target", "member", "deep"] as const;
 
 /**
  * 수집 작업이자 비용 장부. 로그인이 없으므로 클라이언트는 job id로 상태를 묻는다.

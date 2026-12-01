@@ -1,16 +1,18 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { normalizeUsername } from "@gai-ara/ig-parser";
-import { createScrapedChallengeSchema, type CreateScrapedChallengeResult } from "@gai-ara/shared";
+import { createScrapedChallengeSchema, type CreateScrapedChallengeResult, type JoinProgress } from "@gai-ara/shared";
 import { hashInstagramUsername, maskInstagramUsername } from "@/lib/instagram-identity";
 import { createChallenge, deleteChallenge, getChallengeByToken, publishChallenge } from "@/lib/challenges";
 import { isHikerConfigured } from "@/lib/hiker";
 import { toJoinProgress } from "@/lib/challenge-join";
-import { ensureAccount, hashRequesterIp, type EnsureResult } from "@/lib/scrape-service";
+import { isDeepSearchEnabled, reserveDeepSearch, runDeepSearch } from "@/lib/deep-search";
+import { ensureAccount, hashRequesterIp, recordReadyMember, type EnsureResult } from "@/lib/scrape-service";
 import { isBackendConfigured } from "@/lib/env";
 import { rejectResponse } from "@/lib/scrape-messages";
 
 /** 프로필 확인은 빠르고, 목록 수집은 응답 뒤 `after()`에서 이 시간 안에 돈다. */
-export const maxDuration = 150;
+// 두 계정 수집과 (켜져 있으면) 3다리 검사까지 응답 뒤 `after()`에서 이 시간 안에 돈다.
+export const maxDuration = 300;
 
 /**
  * 2026-12-01 수집 그래프 v3 — 로그인 없이 챌린지를 만든다.
@@ -69,13 +71,31 @@ export async function POST(request: NextRequest) {
     ? await ensureAccount({ username: myUsername, challengeId: challenge.id, role: "member", requesterIpHash, deferWork: true })
     : null;
 
+  // 혼자보기에서 2다리 안에 길이 없으면 3다리까지 찾아본다(기본 꺼짐, `deep-search.ts`).
+  // 예산이 모자라면 예약되지 않고 건너뛴다.
+  const deepJobId =
+    isDeepSearchEnabled() && visibility === "private" && myUsername && member && member.kind !== "rejected"
+      ? await reserveDeepSearch({ challengeId: challenge.id, memberHash: member.hash, requesterIpHash })
+      : null;
+
   // 대상을 먼저 수집하고 내 계정을 수집한다. 대상의 팔로잉이 저장돼 있어야 내 맞팔 친구
-  // 중 대상과 맞팔인 사람(2다리)을 확인할 수 있다(`confirmBridges`).
+  // 중 대상과 맞팔인 사람(2다리)을 확인할 수 있다(`confirmBridges`). 3다리 검사는 맨 뒤.
   const works = [target, member].flatMap((result) => (result?.kind === "job" && result.work ? [result.work] : []));
-  if (works.length > 0) {
+  if (works.length > 0 || deepJobId) {
     after(async () => {
       for (const work of works) await work();
+      if (deepJobId && myUsername) await runDeepSearch(deepJobId, myUsername, targetUsername);
     });
+  }
+
+  // 3다리 검사도 끝날 때까지 화면이 기다리도록 작업 목록에 넣는다.
+  async function withDeepJob(progress: JoinProgress): Promise<JoinProgress> {
+    if (!deepJobId || !member || member.kind === "rejected") return progress;
+    if (progress.state === "running") return { state: "running", jobIds: [...progress.jobIds, deepJobId] };
+    if (progress.state === "done") {
+      return { state: "running", jobIds: [deepJobId, await recordReadyMember(challenge!.id, member.hash)] };
+    }
+    return progress;
   }
 
   const body: CreateScrapedChallengeResult = {
@@ -83,7 +103,7 @@ export async function POST(request: NextRequest) {
     visibility: challenge.visibility,
     token: created.token,
     displayName: challenge.displayName,
-    join: member ? await toJoinProgress(challenge.id, target, member, targetHash) : undefined,
+    join: member ? await withDeepJob(await toJoinProgress(challenge.id, target, member, targetHash)) : undefined,
   };
   return NextResponse.json(body);
 }

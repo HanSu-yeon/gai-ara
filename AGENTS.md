@@ -74,6 +74,8 @@ packages/ig-parser/  Instagram export(ZIP) 파싱 + 맞팔(followers ∩ followi
    쿠키·비밀번호는 받지 않는다. 누구나 `/opt-out`으로 자기 계정을 뺄 수 있다.
    예외: 대상과의 2다리를 확인할 때 참여자의 맞팔 친구(최대 10명)의 팔로잉을 확인용으로만
    읽고 저장하지 않는다. 남기는 것은 확인된 맞팔 한 쌍(`ig_confirmed_mutuals`, 해시)뿐이다.
+   혼자보기 3다리 검사(기본 꺼짐)도 같은 방식으로 친구의 친구의 팔로잉을 확인용으로만
+   읽는다.
    상세는 `docs/03_Technical_Specs/04_SCRAPED_GRAPH_SPEC.md`.
 2. 평문 username을 저장하지 않는다 — 서버 전용 pepper가 섞인 해시만 저장한다.
 3. 외부 Instagram 계정을 탐색·검색·열거할 수 있는 API는 만들지 않는다.

@@ -42,6 +42,7 @@ const RUN_REUSE_MS = 10 * 60 * 1000;
  * `after()`는 라우트의 maxDuration 안에서만 돌기 때문에 그보다 넉넉히 잡는다.
  */
 const STUCK_MS = 5 * 60 * 1000;
+const DEEP_STUCK_MS = 12 * 60 * 1000;
 const DB_CHUNK = 5000;
 /** 예산 확인과 예약을 한 줄로 세우는 전역 advisory lock 키. */
 const BUDGET_LOCK_KEY = 74_203_101;
@@ -119,12 +120,17 @@ async function upsertAccountStatus(hash: string, status: "public" | "private" | 
  * 한도를 잠금 안에서 확인하고, 통과하면 최대 비용으로 예약 행을 넣는다.
  * 프로필 확인만 하고 끝나는 요청도 장부에 남으므로 IP 한도에 함께 센다.
  */
-async function reserveScrape(input: {
+export async function reserveScrape(input: {
   hash: string;
   challengeId: string;
-  role: "target" | "member";
+  role: "target" | "member" | "deep";
   requesterIpHash: string;
+  /** 예약할 최대 비용. 기본은 계정 하나 수집의 최대 비용. */
+  costMicroUsd?: number;
+  /** 예약 행의 시작 상태. 3다리 검사는 바로 `running`으로 넣는다. */
+  status?: "starting" | "running";
 }): Promise<{ jobId: string } | { reason: "budget" | "rate_limited" }> {
+  const reserve = input.costMicroUsd ?? maxJobCostMicro();
   const since = new Date(Date.now() - DAY_MS);
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${BUDGET_LOCK_KEY})`);
@@ -138,7 +144,7 @@ async function reserveScrape(input: {
       .select({ spent: sql<number>`coalesce(sum(${scrapeJobs.costMicroUsd}), 0)`.mapWith(Number) })
       .from(scrapeJobs)
       .where(gte(scrapeJobs.createdAt, since));
-    if (spent + maxJobCostMicro() > dailyBudgetMicro()) return { reason: "budget" as const };
+    if (spent + reserve > dailyBudgetMicro()) return { reason: "budget" as const };
 
     const [job] = await tx
       .insert(scrapeJobs)
@@ -146,8 +152,8 @@ async function reserveScrape(input: {
         accountHash: input.hash,
         challengeId: input.challengeId,
         role: input.role,
-        status: "starting",
-        costMicroUsd: maxJobCostMicro(),
+        status: input.status ?? "starting",
+        costMicroUsd: reserve,
         requesterIpHash: input.requesterIpHash,
       })
       .returning({ id: scrapeJobs.id });
@@ -339,7 +345,7 @@ async function collectAndIngest(jobId: string, accountHash: string, userId: stri
 }
 
 /** 두 해시를 정렬해 확인된 맞팔 한 쌍으로 저장한다. */
-async function saveConfirmedMutual(x: string, y: string): Promise<void> {
+export async function saveConfirmedMutual(x: string, y: string): Promise<void> {
   const [aHash, bHash] = x < y ? [x, y] : [y, x];
   await getDb()
     .insert(igConfirmedMutuals)
@@ -426,11 +432,13 @@ export async function processJob(jobId: string): Promise<JobState | null> {
       return { state: "done" };
     }
   }
-  if (job.createdAt < new Date(Date.now() - STUCK_MS)) {
+  // 3다리 검사는 두 계정 수집 뒤에 수백 번 요청을 이어서 하므로 더 오래 기다린다.
+  const stuckMs = job.role === "deep" ? DEEP_STUCK_MS : STUCK_MS;
+  if (job.createdAt < new Date(Date.now() - stuckMs)) {
     await db
       .update(scrapeJobs)
       .set({ status: "failed", finishedAt: new Date() })
-      .where(and(eq(scrapeJobs.id, jobId), inArray(scrapeJobs.status, ["starting", "running"]), lt(scrapeJobs.createdAt, new Date(Date.now() - STUCK_MS))));
+      .where(and(eq(scrapeJobs.id, jobId), inArray(scrapeJobs.status, ["starting", "running"]), lt(scrapeJobs.createdAt, new Date(Date.now() - stuckMs))));
     return { state: "failed" };
   }
   return { state: "running" };
