@@ -13,7 +13,6 @@ import { postJson, takePendingJoin } from "@/lib/join-client";
 
 type LoadStatus = "loading" | "not-found" | "error" | "ready";
 type JoinState =
-  | { kind: "idle" }
   | { kind: "form"; error: string | null }
   | { kind: "submitting" }
   | { kind: "running"; jobIds: string[] }
@@ -39,7 +38,8 @@ export default function TargetChallengeScreen() {
 
   const [status, setStatus] = useState<LoadStatus>("loading");
   const [info, setInfo] = useState<ScrapedChallengeInfo | null>(null);
-  const [join, setJoin] = useState<JoinState>({ kind: "idle" });
+  // 2026-12-01: 링크로 들어온 사람이 버튼을 한 번 더 누르지 않게 입력칸을 처음부터 보여준다.
+  const [join, setJoin] = useState<JoinState>({ kind: "form", error: null });
   const [myUsername, setMyUsername] = useState("");
   const [sharing, setSharing] = useState(false);
   const pendingLoaded = useRef(false);
@@ -240,7 +240,6 @@ export default function TargetChallengeScreen() {
         onOpen={() => setJoin({ kind: "form", error: null })}
         onSubmit={handleJoin}
         displayName={info.displayName}
-        isPrivate={isPrivate}
       />
 
       <button type="button" className={join.kind === "done" ? "primary-button mt-5" : "public-challenges-more mt-4"} onClick={handleShareChallenge} disabled={sharing}>
@@ -259,7 +258,6 @@ function JoinSection({
   onOpen,
   onSubmit,
   displayName,
-  isPrivate,
 }: {
   join: JoinState;
   myUsername: string;
@@ -267,16 +265,7 @@ function JoinSection({
   onOpen: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   displayName: string;
-  isPrivate: boolean;
 }) {
-  if (join.kind === "idle") {
-    return (
-      <>
-        <button type="button" className="primary-button mt-5" onClick={onOpen}>{isPrivate ? "나도 확인해보기" : "나도 연결 보태기"}</button>
-        <p className="status-caption">내 인스타 아이디만 있으면 돼요. 서로 팔로우하는 사이만 사용해요.</p>
-      </>
-    );
-  }
   if (join.kind === "running" || join.kind === "submitting") {
     return (
       <section className="analysis-state mt-5" role="status" aria-live="polite">
@@ -303,7 +292,12 @@ function JoinSection({
   }
   return (
     <form onSubmit={onSubmit} className="upload-form mt-5">
-      <label htmlFor="joinMyUsername" className="field-label">내 인스타 아이디</label>
+      {/*
+        2026-12-01: "나도 연결 보태기"는 남을 돕는 말이라 들어온 사람이 아이디를 넣을 이유가
+        안 보였다. 넣으면 나한테 무엇이 돌아오는지(나와 이 사람 몇 다리)를 먼저 말한다.
+      */}
+      <p className="viewer-distance-note">내 아이디를 넣으면 나와 {displayName} 사이도 바로 알려줘요.</p>
+      <label htmlFor="joinMyUsername" className="field-label mt-4">내 인스타 아이디</label>
       <input
         id="joinMyUsername"
         value={myUsername}
@@ -317,7 +311,7 @@ function JoinSection({
         className="username-input"
       />
       {join.error && <div role="alert" className="error-message"><p>{join.error}</p></div>}
-      <button type="submit" className="primary-button mt-4" disabled={!myUsername.trim()}>{isPrivate ? "확인하기" : "연결 보태기"}</button>
+      <button type="submit" className="primary-button mt-4" disabled={!myUsername.trim()}>나랑은 몇 다리인지 보기</button>
       <p className="status-caption">공개 계정만 참여할 수 있어요. 비밀번호는 묻지 않아요.</p>
       <p className="status-caption">건너건너 이어지는 중간 사람의 정보는 공개되지 않아요.</p>
     </form>
