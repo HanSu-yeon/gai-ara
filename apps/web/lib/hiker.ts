@@ -76,7 +76,7 @@ async function hikerGet(path: string, params: Record<string, string>): Promise<{
   throw new HikerError(`HikerAPI 요청 실패 (${lastError})`);
 }
 
-export type ProfileSnapshot = { userId: string; username: string; isPrivate: boolean };
+export type ProfileSnapshot = { userId: string; username: string; isPrivate: boolean; followerCount: number };
 
 /**
  * 공개 프로필 1건(요청 1번). 없는 계정이면 null, 그 밖의 오류(한도·장애)는 예외로
@@ -88,11 +88,16 @@ export async function fetchProfile(username: string): Promise<ProfileSnapshot | 
   if (status === 404) return null;
   if (status !== 200) throw new HikerError(`HikerAPI 프로필 조회 실패 (${status})`);
 
-  const user = (body as { user?: { pk?: unknown; id?: unknown; username?: unknown; is_private?: unknown } } | null)?.user;
+  const user = (body as { user?: { pk?: unknown; id?: unknown; username?: unknown; is_private?: unknown; follower_count?: unknown } } | null)?.user;
   const userId = user?.pk ?? user?.id;
   if (!user || typeof user.username !== "string" || user.username.toLowerCase() !== wanted) return null;
   if (typeof userId !== "string" && typeof userId !== "number") return null;
-  return { userId: String(userId), username: user.username, isPrivate: user.is_private === true };
+  return {
+    userId: String(userId),
+    username: user.username,
+    isPrivate: user.is_private === true,
+    followerCount: typeof user.follower_count === "number" ? user.follower_count : Number(user.follower_count) || 0,
+  };
 }
 
 export type Relation = "followers" | "following";
@@ -105,11 +110,11 @@ export type Relation = "followers" | "following";
 export async function collectRelationUsernames(
   userId: string,
   relation: Relation,
+  pageLimit: number = maxPages(relation),
 ): Promise<{ usernames: string[]; requests: number }> {
   const usernames: string[] = [];
   let pageId: string | null = null;
   let requests = 0;
-  const pageLimit = maxPages(relation);
 
   do {
     const params: Record<string, string> = { user_id: userId };

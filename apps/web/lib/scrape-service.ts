@@ -5,6 +5,7 @@ import {
   challengeMembers,
   getDb,
   igAccounts,
+  igConfirmedMutuals,
   igFollowing,
   igMutuals,
   scrapeJobs,
@@ -51,7 +52,7 @@ export type RejectReason = "private" | "not_found" | "opted_out" | "budget" | "r
 
 export type EnsureResult =
   | { kind: "ready"; hash: string }
-  | { kind: "job"; hash: string; jobId: string }
+  | { kind: "job"; hash: string; jobId: string; work?: () => Promise<void> }
   | { kind: "rejected"; hash: string; reason: RejectReason };
 
 function dailyBudgetMicro(): number {
@@ -64,9 +65,21 @@ function dailyPerIp(): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 5;
 }
 
-/** 프로필 1번 + 팔로워·팔로잉 각각 최대 페이지 수만큼의 요청. */
+/**
+ * 팔로워가 이보다 많은 계정은 팔로워 목록을 받지 않는다(큰 계정 모드). 최근 팔로워 몇
+ * 백 명 안에는 실제 맞팔 친구가 거의 없어서 돈만 들고 맞팔이 0으로 잡힌다(2026-12-01,
+ * 팔로워 14만 계정 실측). 대신 팔로잉을 전부 받고, 맞팔은 상대 쪽 팔로잉으로 확인한다.
+ */
+const BIG_ACCOUNT_FOLLOWERS = 3000;
+/** 참여자 한 명을 수집할 때 대상과의 2다리를 직접 확인하는 맞팔 친구 수 상한. */
+const BRIDGE_CHECK_CAP = 10;
+/** 확인할 친구의 팔로잉을 몇 페이지까지 볼지(페이지당 약 200명). */
+const BRIDGE_FOLLOWING_PAGES = 3;
+
+/** 프로필 1번 + 팔로워·팔로잉 최대 페이지 + 대상과의 2다리 확인 최대치. */
 function maxJobCostMicro(): number {
-  return (1 + maxPages("followers") + maxPages("following")) * costPerRequestMicro();
+  const bridge = BRIDGE_CHECK_CAP * (1 + BRIDGE_FOLLOWING_PAGES);
+  return (1 + maxPages("followers") + maxPages("following") + bridge) * costPerRequestMicro();
 }
 
 /** 주어진 해시 중 본인이 빼달라고 한 계정. 다른 계정을 수집할 때 다시 들어오지 않게 거른다. */
@@ -163,6 +176,11 @@ export async function ensureAccount(input: {
   challengeId: string;
   role: "target" | "member";
   requesterIpHash: string;
+  /**
+   * true면 수집을 바로 `after()`에 걸지 않고 `work`로 돌려준다. 대상과 내 계정을 함께
+   * 넣을 때 대상을 먼저 수집해야 내 맞팔 친구와 대상의 2다리를 확인할 수 있어서다.
+   */
+  deferWork?: boolean;
 }): Promise<EnsureResult> {
   const db = getDb();
   const hash = hashInstagramUsername(input.username);
@@ -218,8 +236,10 @@ export async function ensureAccount(input: {
   await upsertAccountStatus(hash, "public");
   await db.update(scrapeJobs).set({ status: "running" }).where(eq(scrapeJobs.id, jobId));
 
-  const userId = profile.userId;
-  after(() => collectAndIngest(jobId, hash, userId));
+  const { userId, followerCount } = profile;
+  const work = () => collectAndIngest(jobId, hash, userId, followerCount);
+  if (input.deferWork) return { kind: "job", hash, jobId, work };
+  after(work);
   return { kind: "job", hash, jobId };
 }
 
@@ -228,21 +248,24 @@ export async function ensureAccount(input: {
  * 기다리던 대기 작업까지 함께 끝낸다(멤버 작업이면 각 챌린지에 넣는다). 실패하면
  * 예약한 최대 비용을 그대로 남긴다(실제로 몇 번 요청했는지 알 수 없을 수 있어서).
  */
-async function collectAndIngest(jobId: string, accountHash: string, userId: string): Promise<void> {
+async function collectAndIngest(jobId: string, accountHash: string, userId: string, followerCount: number): Promise<void> {
   const db = getDb();
   const waitingJobs = and(eq(scrapeJobs.accountHash, accountHash), eq(scrapeJobs.status, "running"));
   try {
+    const big = followerCount > BIG_ACCOUNT_FOLLOWERS;
     const [followers, following] = await Promise.all([
-      collectRelationUsernames(userId, "followers"),
+      big ? Promise.resolve({ usernames: [] as string[], requests: 0 }) : collectRelationUsernames(userId, "followers"),
       collectRelationUsernames(userId, "following"),
     ]);
-    const listMutuals = new Set(computeMutuals(followers.usernames, following.usernames).map(hashInstagramUsername));
+    const mutualUsernames = computeMutuals(followers.usernames, following.usernames);
+    const listMutuals = new Set(mutualUsernames.map(hashInstagramUsername));
     const followingAll = [...new Set(following.usernames.map(hashInstagramUsername))].filter((hash) => hash !== accountHash);
     const blocked = await optedOutAmong(followingAll);
     const followingHashes = followingAll.filter((hash) => !blocked.has(hash));
     const actualCost = (1 + followers.requests + following.requests) * costPerRequestMicro();
 
     let handledJobIds: string[] = [];
+    let memberChallengeIds: string[] = [];
     await db.transaction(async (tx) => {
       const jobs = await tx.select({ id: scrapeJobs.id, role: scrapeJobs.role, challengeId: scrapeJobs.challengeId }).from(scrapeJobs).where(waitingJobs);
       const [account] = await tx.select({ status: igAccounts.status }).from(igAccounts).where(eq(igAccounts.hash, accountHash)).limit(1);
@@ -289,8 +312,19 @@ async function collectAndIngest(jobId: string, accountHash: string, userId: stri
       }
       await tx.update(scrapeJobs).set({ costMicroUsd: actualCost }).where(eq(scrapeJobs.id, jobId));
       handledJobIds = jobs.map((job) => job.id);
+      memberChallengeIds = jobs.flatMap((job) => (job.role === "member" && job.challengeId ? [job.challengeId] : []));
     });
     if (handledJobIds.length > 0) {
+      // 참여자라면 내 맞팔 친구 중 대상과 맞팔인 사람(2다리)을 직접 확인해 둔다.
+      if (memberChallengeIds.length > 0) {
+        const bridgeRequests = await confirmBridges(accountHash, mutualUsernames, memberChallengeIds).catch(() => 0);
+        if (bridgeRequests > 0) {
+          await db
+            .update(scrapeJobs)
+            .set({ costMicroUsd: actualCost + bridgeRequests * costPerRequestMicro() })
+            .where(eq(scrapeJobs.id, jobId));
+        }
+      }
       // 거리를 다시 계산한 뒤에 "done"으로 바꾼다. 먼저 바꾸면 화면이 done을 보고
       // 챌린지를 다시 불러와도 아직 예전 거리(찾는 중)가 보인다.
       await recomputeAllChallenges();
@@ -302,6 +336,59 @@ async function collectAndIngest(jobId: string, accountHash: string, userId: stri
     console.warn(`[scrape] collection failed: ${error instanceof Error ? error.message : "unknown"}`);
     await db.update(scrapeJobs).set({ status: "failed", finishedAt: new Date() }).where(waitingJobs);
   }
+}
+
+/** 두 해시를 정렬해 확인된 맞팔 한 쌍으로 저장한다. */
+async function saveConfirmedMutual(x: string, y: string): Promise<void> {
+  const [aHash, bHash] = x < y ? [x, y] : [y, x];
+  await getDb()
+    .insert(igConfirmedMutuals)
+    .values({ aHash, bHash, confirmedAt: new Date() })
+    .onConflictDoUpdate({ target: [igConfirmedMutuals.aHash, igConfirmedMutuals.bHash], set: { confirmedAt: new Date() } });
+}
+
+/**
+ * 참여자의 맞팔 친구 x 중, 대상이 팔로우하는 사람을 골라 x가 대상을 팔로우하는지 확인한다.
+ * 둘 다 맞으면 x와 대상은 맞팔이므로 확인된 맞팔로 저장한다(참여자 → x → 대상, 2다리).
+ * 대상의 팔로잉은 이미 수집돼 있어야 한다(`ig_following`). x의 팔로잉은 확인에만 쓰고
+ * 저장하지 않는다. 돌려주는 값은 쓴 요청 수(비용 장부용).
+ */
+async function confirmBridges(memberHash: string, mutualUsernames: string[], challengeIds: string[]): Promise<number> {
+  const db = getDb();
+  const targets = await db
+    .selectDistinct({ hash: targetChallenges.targetInstagramUsernameHash })
+    .from(targetChallenges)
+    .where(inArray(targetChallenges.id, challengeIds));
+  let requests = 0;
+  let checked = 0;
+  for (const { hash: targetHash } of targets) {
+    if (targetHash === memberHash) continue;
+    const following = await db
+      .select({ hash: igFollowing.followeeHash })
+      .from(igFollowing)
+      .where(eq(igFollowing.ownerHash, targetHash));
+    if (following.length === 0) continue;
+    const targetFollows = new Set(following.map((row) => row.hash));
+    const known = await fetchNeighbors([targetHash]);
+    const alreadyLinked = new Set(known.get(targetHash) ?? []);
+    const candidates = mutualUsernames.filter((username) => {
+      const hash = hashInstagramUsername(username);
+      return targetFollows.has(hash) && !alreadyLinked.has(hash);
+    });
+    for (const username of candidates) {
+      if (checked >= BRIDGE_CHECK_CAP) return requests;
+      checked += 1;
+      const profile = await fetchProfile(username);
+      requests += 1;
+      if (!profile || profile.isPrivate) continue;
+      const theirFollowing = await collectRelationUsernames(profile.userId, "following", BRIDGE_FOLLOWING_PAGES);
+      requests += theirFollowing.requests;
+      if (theirFollowing.usernames.some((name) => hashInstagramUsername(name) === targetHash)) {
+        await saveConfirmedMutual(hashInstagramUsername(username), targetHash);
+      }
+    }
+  }
+  return requests;
 }
 
 export type JobState = { state: "running" } | { state: "done" } | { state: "failed" };
@@ -377,6 +464,15 @@ const fetchNeighbors: NeighborFetcher = async (nodes) => {
       if (inChunk.has(row.owner)) push(row.owner, row.mutual);
       if (inChunk.has(row.mutual)) push(row.mutual, row.owner);
     }
+    // 직접 확인한 맞팔(큰 계정과 참여자의 맞팔 친구 등)도 같은 edge로 쓴다.
+    const confirmed = await db
+      .select({ a: igConfirmedMutuals.aHash, b: igConfirmedMutuals.bHash })
+      .from(igConfirmedMutuals)
+      .where(or(inArray(igConfirmedMutuals.aHash, chunk), inArray(igConfirmedMutuals.bHash, chunk)));
+    for (const row of confirmed) {
+      if (inChunk.has(row.a)) push(row.a, row.b);
+      if (inChunk.has(row.b)) push(row.b, row.a);
+    }
   }
   return result;
 };
@@ -432,16 +528,11 @@ export async function computeMemberResult(
     .from(igAccounts)
     .where(and(inArray(igAccounts.hash, [memberHash, targetHash]), isNotNull(igAccounts.scrapedAt)));
   if (scraped.length < 2) return { distance, commonMutuals: null };
-  const [{ count } = { count: 0 }] = await db
-    .select({ count: sql<number>`count(*)`.mapWith(Number) })
-    .from(igMutuals)
-    .where(
-      and(
-        eq(igMutuals.ownerHash, memberHash),
-        sql`${igMutuals.mutualHash} in (select ${igMutuals.mutualHash} from ${igMutuals} where ${igMutuals.ownerHash} = ${targetHash})`,
-      ),
-    );
-  return { distance, commonMutuals: count };
+  // 목록으로 얻은 맞팔과 직접 확인한 맞팔을 모두 이웃으로 보고 겹치는 수를 센다.
+  const neighbors = await fetchNeighbors([memberHash, targetHash]);
+  const mine = new Set(neighbors.get(memberHash) ?? []);
+  const commonMutuals = new Set((neighbors.get(targetHash) ?? []).filter((hash) => mine.has(hash) && hash !== memberHash)).size;
+  return { distance, commonMutuals };
 }
 
 /**
@@ -460,6 +551,7 @@ export async function optOutAccount(username: string): Promise<void> {
       .onConflictDoUpdate({ target: igAccounts.hash, set: { status: "opted_out", checkedAt: new Date(), scrapedAt: null, mutualCount: null } });
     await tx.delete(igMutuals).where(or(eq(igMutuals.ownerHash, hash), eq(igMutuals.mutualHash, hash)));
     await tx.delete(igFollowing).where(or(eq(igFollowing.ownerHash, hash), eq(igFollowing.followeeHash, hash)));
+    await tx.delete(igConfirmedMutuals).where(or(eq(igConfirmedMutuals.aHash, hash), eq(igConfirmedMutuals.bHash, hash)));
     await tx.delete(challengeMembers).where(eq(challengeMembers.accountHash, hash));
     await tx.delete(targetChallenges).where(eq(targetChallenges.targetInstagramUsernameHash, hash));
   });

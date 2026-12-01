@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { normalizeUsername } from "@gai-ara/ig-parser";
 import { createScrapedChallengeSchema, type CreateScrapedChallengeResult } from "@gai-ara/shared";
 import { hashInstagramUsername, maskInstagramUsername } from "@/lib/instagram-identity";
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
 
   let target: EnsureResult;
   try {
-    target = await ensureAccount({ username: targetUsername, challengeId: challenge.id, role: "target", requesterIpHash });
+    target = await ensureAccount({ username: targetUsername, challengeId: challenge.id, role: "target", requesterIpHash, deferWork: true });
   } catch (error) {
     if (created.status === "created") await deleteChallenge(challenge.id);
     throw error;
@@ -66,8 +66,17 @@ export async function POST(request: NextRequest) {
   // 이미 있던 챌린지는 대상 수집에 실패해도 남긴다(다른 사람 맞팔 속 대상으로 이어질 수 있다).
 
   const member = myUsername
-    ? await ensureAccount({ username: myUsername, challengeId: challenge.id, role: "member", requesterIpHash })
+    ? await ensureAccount({ username: myUsername, challengeId: challenge.id, role: "member", requesterIpHash, deferWork: true })
     : null;
+
+  // 대상을 먼저 수집하고 내 계정을 수집한다. 대상의 팔로잉이 저장돼 있어야 내 맞팔 친구
+  // 중 대상과 맞팔인 사람(2다리)을 확인할 수 있다(`confirmBridges`).
+  const works = [target, member].flatMap((result) => (result?.kind === "job" && result.work ? [result.work] : []));
+  if (works.length > 0) {
+    after(async () => {
+      for (const work of works) await work();
+    });
+  }
 
   const body: CreateScrapedChallengeResult = {
     status: created.status,

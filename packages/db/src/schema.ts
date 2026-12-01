@@ -492,6 +492,21 @@ export const igFollowing = pgTable("ig_following", {
   followeeIdx: index("ig_following_followee_idx").on(table.followeeHash),
 }));
 
+/**
+ * 2026-12-01 — 목록 수집이 아니라 직접 확인해서 알아낸 맞팔. 큰 계정(팔로워가 많아 팔로워
+ * 목록을 받지 않는 대상)과 참여자의 맞팔 친구 사이처럼, 어느 쪽 목록에도 없지만 "서로의
+ * 팔로잉에 있다"를 확인한 관계를 넣는다. 방향 없는 edge이고 `ig_mutuals`와 함께 쓴다.
+ * 두 해시는 정렬해서(a < b) 한 쌍을 한 행으로 저장한다. 90일 뒤 지우고, opt-out 시 지운다.
+ */
+export const igConfirmedMutuals = pgTable("ig_confirmed_mutuals", {
+  aHash: text("a_hash").notNull(),
+  bHash: text("b_hash").notNull(),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  pk: uniqueIndex("ig_confirmed_mutuals_pair_key").on(table.aHash, table.bHash),
+  bIdx: index("ig_confirmed_mutuals_b_idx").on(table.bHash),
+}));
+
 export const scrapeJobStatus = ["starting", "running", "done", "failed"] as const;
 export const scrapeJobRole = ["target", "member"] as const;
 

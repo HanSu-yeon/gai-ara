@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
-import { getDb, igAccounts, igFollowing, igMutuals, scrapeJobs, targetChallenges } from "@gai-ara/db";
+import { getDb, igAccounts, igConfirmedMutuals, igFollowing, igMutuals, scrapeJobs, targetChallenges } from "@gai-ara/db";
 import { recomputeAllChallenges } from "./scrape-service";
 
 /**
@@ -10,7 +10,8 @@ import { recomputeAllChallenges } from "./scrape-service";
  * - 수집 데이터는 마지막 수집 후 90일이 지나면 지운다. 그 계정이 가진 맞팔·팔로잉 목록을
  *   지우고 "수집 안 됨" 상태로 되돌린다. 다른 계정의 목록 속에 들어 있는 이 계정은 그
  *   계정의 보존 기간을 따른다.
- * - 비공개·없음으로 확인된 계정 기록과 비용 장부도 90일이 지나면 지운다.
+ * - 비공개·없음으로 확인된 계정 기록, 직접 확인한 맞팔(`ig_confirmed_mutuals`), 비용 장부도
+ *   90일이 지나면 지운다.
  * - opt-out 기록은 지우지 않는다(앞으로도 수집하지 않아야 하므로).
  */
 export const PRIVATE_CHALLENGE_DAYS = 30;
@@ -56,13 +57,19 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     .where(and(inArray(igAccounts.status, ["private", "not_found"]), lt(igAccounts.checkedAt, dataCutoff)))
     .returning({ hash: igAccounts.hash });
 
+  // 직접 확인한 맞팔도 확인한 지 90일이 지나면 지운다.
+  const confirmed = await db
+    .delete(igConfirmedMutuals)
+    .where(lt(igConfirmedMutuals.confirmedAt, dataCutoff))
+    .returning({ a: igConfirmedMutuals.aHash });
+
   const ledger = await db
     .delete(scrapeJobs)
     .where(lt(scrapeJobs.createdAt, dataCutoff))
     .returning({ id: scrapeJobs.id });
 
   // 지운 edge가 어느 챌린지의 길이었을지 모르므로 거리를 다시 계산한다.
-  if (expiredHashes.length > 0) await recomputeAllChallenges();
+  if (expiredHashes.length > 0 || confirmed.length > 0) await recomputeAllChallenges();
 
   return {
     privateChallenges: privateChallenges.length,
