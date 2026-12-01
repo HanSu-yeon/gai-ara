@@ -14,6 +14,7 @@ export interface ChallengeDetail {
   creatorParticipantId: string | null;
   /** 2026-12-01 v3: 저장된 수집 그래프 거리. null이면 찾는 중. */
   resultDistance: number | null;
+  visibility: "public" | "private";
 }
 
 export type CreateChallengeResult =
@@ -48,6 +49,7 @@ export async function createChallenge(
   displayName: string,
   targetInstagramUsernameHash: string,
   targetInstagramUsernameMasked: string,
+  visibility: "public" | "private",
 ): Promise<CreateChallengeResult> {
   const db = getDb();
   const token = randomBytes(16).toString("hex");
@@ -58,12 +60,13 @@ export async function createChallenge(
     const [row] = await db
       .insert(targetChallenges)
       // 대상 계정을 확인하기 전까지는 공개 목록에 올리지 않는다(`publishChallenge`).
-      .values({ displayName, targetInstagramUsernameHash, targetInstagramUsernameMasked, token, isPublic: false })
+      .values({ displayName, targetInstagramUsernameHash, targetInstagramUsernameMasked, token, isPublic: false, visibility })
       .returning({ token: targetChallenges.token });
     if (!row) throw new Error("challenge insert returned no row");
     return { status: "created", token: row.token };
   } catch (error) {
-    if (error instanceof Error && /target_instagram_username_hash/.test(error.message)) {
+    // 대상당 1개 제약은 공개 챌린지에만 있으므로 혼자보기는 여기 오지 않는다.
+    if (visibility === "public" && error instanceof Error && /target_instagram_username_hash/.test(error.message)) {
       const existing = await getChallengeByTargetHash(targetInstagramUsernameHash);
       if (existing) return { status: "duplicate", token: existing.token, displayName: existing.displayName };
     }
@@ -89,7 +92,7 @@ async function getChallengeByTargetHash(
   const [row] = await db
     .select({ token: targetChallenges.token, displayName: targetChallenges.displayName })
     .from(targetChallenges)
-    .where(eq(targetChallenges.targetInstagramUsernameHash, targetInstagramUsernameHash))
+    .where(and(eq(targetChallenges.targetInstagramUsernameHash, targetInstagramUsernameHash), eq(targetChallenges.visibility, "public")))
     .limit(1);
   return row ?? null;
 }
@@ -292,6 +295,7 @@ export async function getChallengeByToken(token: string): Promise<ChallengeDetai
       targetInstagramUsernameMasked: targetChallenges.targetInstagramUsernameMasked,
       creatorParticipantId: targetChallenges.creatorParticipantId,
       resultDistance: targetChallenges.resultDistance,
+      visibility: targetChallenges.visibility,
     })
     .from(targetChallenges)
     .where(eq(targetChallenges.token, token))

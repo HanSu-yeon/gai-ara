@@ -10,7 +10,12 @@
  */
 
 const API_BASE = "https://api.hikerapi.com";
-const DEFAULT_MAX_PAGES = 20;
+/**
+ * 팔로워는 한 페이지에 25명이라 비싸고, 팔로잉은 약 200명이라 싸다(2026-12-01 실측).
+ * 팔로워가 잘려도 참여자끼리의 맞팔은 팔로잉으로 확인하므로(`ig_following`), 팔로워
+ * 상한은 낮게, 팔로잉 상한은 넉넉하게 둔다.
+ */
+const DEFAULT_MAX_PAGES: Record<"followers" | "following", number> = { followers: 8, following: 20 };
 const DEFAULT_COST_PER_REQUEST_USD = 0.001;
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -20,10 +25,11 @@ export function isHikerConfigured(): boolean {
   return Boolean(process.env.HIKERAPI_KEY);
 }
 
-/** 팔로워·팔로잉을 각각 몇 페이지까지 넘길지. 비용 상한이다. 넘는 계정은 일부 맞팔이 빠진다. */
-export function maxPagesPerRelation(): number {
-  const parsed = Number.parseInt(process.env.SCRAPE_MAX_PAGES ?? "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_PAGES;
+/** 목록별 최대 페이지 수. 비용 상한이다. 팔로워가 상한을 넘는 계정은 중간 사람과의 맞팔이 일부 빠진다. */
+export function maxPages(relation: "followers" | "following"): number {
+  const name = relation === "followers" ? "SCRAPE_MAX_FOLLOWER_PAGES" : "SCRAPE_MAX_FOLLOWING_PAGES";
+  const parsed = Number.parseInt(process.env[name] ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_PAGES[relation];
 }
 
 /** 요청 1번 단가(백만분의 1달러). 요금제마다 달라서 환경 변수로 맞춘다. */
@@ -32,18 +38,42 @@ export function costPerRequestMicro(): number {
   return Math.round((Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_COST_PER_REQUEST_USD) * 1_000_000);
 }
 
+const MAX_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 1500;
+
+/**
+ * 시간 초과·네트워크 오류·429·5xx는 잠깐 쉬었다가 다시 시도한다. 깊은 팔로워 페이지에서
+ * 가끔 실패해 수집 전체가 날아가는 일이 있었다(2026-12-01 실측, silverovl). 404처럼
+ * 다시 해도 같은 결과인 응답은 그대로 돌려준다.
+ */
 async function hikerGet(path: string, params: Record<string, string>): Promise<{ status: number; body: unknown }> {
   const key = process.env.HIKERAPI_KEY;
   if (!key) throw new HikerError("HIKERAPI_KEY가 설정되지 않았습니다.");
   const url = new URL(`${API_BASE}${path}`);
   for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
-  const response = await fetch(url, {
-    headers: { "x-access-key": key, accept: "application/json" },
-    cache: "no-store",
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  const body = await response.json().catch(() => null);
-  return { status: response.status, body };
+
+  let lastError = "unknown";
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        headers: { "x-access-key": key, accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (response.status === 429 || response.status >= 500) {
+        lastError = `status ${response.status}`;
+      } else {
+        const body = await response.json().catch(() => null);
+        return { status: response.status, body };
+      }
+    } catch (error) {
+      lastError = error instanceof Error ? error.name : "fetch error";
+    }
+    if (attempt < MAX_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
+  }
+  // 경로와 상태만 남긴다(아이디·커서는 남기지 않는다).
+  console.warn(`[hiker] ${path} failed after ${MAX_ATTEMPTS} attempts: ${lastError}`);
+  throw new HikerError(`HikerAPI 요청 실패 (${lastError})`);
 }
 
 export type ProfileSnapshot = { userId: string; username: string; isPrivate: boolean };
@@ -79,21 +109,24 @@ export async function collectRelationUsernames(
   const usernames: string[] = [];
   let pageId: string | null = null;
   let requests = 0;
-  const maxPages = maxPagesPerRelation();
+  const pageLimit = maxPages(relation);
 
   do {
     const params: Record<string, string> = { user_id: userId };
     if (pageId) params.page_id = pageId;
     const { status, body } = await hikerGet(`/g2/user/${relation}`, params);
     requests += 1;
-    if (status !== 200) throw new HikerError(`HikerAPI ${relation} 조회 실패 (${status})`);
+    if (status !== 200) {
+      console.warn(`[hiker] ${relation} page ${requests} returned status ${status}`);
+      throw new HikerError(`HikerAPI ${relation} 조회 실패 (${status})`);
+    }
 
     const page = body as { response?: { users?: Array<{ username?: unknown }> }; next_page_id?: unknown } | null;
     for (const user of page?.response?.users ?? []) {
       if (typeof user?.username === "string") usernames.push(user.username);
     }
     pageId = typeof page?.next_page_id === "string" && page.next_page_id.length > 0 ? page.next_page_id : null;
-  } while (pageId && requests < maxPages);
+  } while (pageId && requests < pageLimit);
 
   return { usernames, requests };
 }

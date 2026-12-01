@@ -44,8 +44,8 @@ trusted graph(`getAllEdges()` — 아래 두 edge source, 다른 규칙 추가 �
 공개 계정의 맞팔을 HikerAPI로 수집해 하나의 전역 그래프(`ig_mutuals`)에 쌓고, 거리는
 `apps/web/lib/scrape-service.ts`가 계산해 `target_challenges.result_distance`에
 저장한다. 위에서 말한 `getAllEdges()`·`computeChallengeProgress`·로그인 참여자 모델은
-로그인 기반 v2 화면(`/result`, `/me` 등)에만 남는다. 모든 챌린지는 공개 목록에
-오른다. 상세는
+로그인 기반 v2 화면(`/result`, `/me` 등)에만 남는다. 챌린지는 "혼자보기"(기본, 목록
+미노출)와 "공개 챌린지"(직접 선택, 대상당 1개, 목록 노출)로 나뉜다. 상세는
 [docs/03_Technical_Specs/04_SCRAPED_GRAPH_SPEC.md](./docs/03_Technical_Specs/04_SCRAPED_GRAPH_SPEC.md).
 
 전체 소개와
@@ -96,12 +96,14 @@ packages/ig-parser/  Instagram export(ZIP) 파싱 + 맞팔(followers ∩ followi
    응답에는 입력한 계정 자신의 상태(비공개, 없음)만 담고 다른 계정의 수집
    여부는 담지 않는다.
    **단 하나의 예외**(2026-09-15 "홈 공개 챌린지 목록" 결정, 2026-12-01
-   "모든 챌린지 공개" 결정으로 범위 확대): 모든 챌린지를 `/challenges` 한
-   화면에서 보여준다(`target_challenges.is_public` 기본값 true, 기존
-   챌린지도 전부 공개로 전환). 홈과 헤더(`BrandHeader`의 "챌린지 구경")에는 그
+   "공개/혼자보기 분리" 결정으로 갱신): 만드는 사람이 "공개 챌린지"를 직접 고른
+   챌린지(`target_challenges.visibility = 'public'`, 대상당 1개)만 대상 계정 확인 뒤
+   `/challenges` 한 화면에서 보여준다. 기본값은 "혼자보기"(`private`)로, 목록에
+   오르지 않고 링크를 아는 사람만 열 수 있다. 2026-12-01 이전에 만든 챌린지는
+   공개 상태 그대로 둔다. 홈과 헤더(`BrandHeader`의 "챌린지 구경")에는 그
    화면으로 들어가는 버튼만 두고 목록을 직접 그리지 않으며, `/create`에는
-   목록을 노출하지 않는다. 일반인 대상 챌린지도 표시 이름과 마스킹된
-   아이디로 목록에 오르므로, 만들기 화면에서 이를 미리 알린다. 이 목록을
+   목록을 노출하지 않는다. 공개 챌린지는 표시 이름과 마스킹된 아이디로
+   목록에 오르므로, 만들기 화면에서 이를 미리 알린다. 이 목록을
    내보내는 공개 API 라우트도 만들지 않는다 — 서버 컴포넌트가 DB를 직접
    읽는다. 검색·필터·카테고리·랭킹·무한스크롤·target 자동완성은 이
    예외에 포함되지 않으며 여전히 금지한다.
@@ -120,7 +122,9 @@ packages/ig-parser/  Instagram export(ZIP) 파싱 + 맞팔(followers ∩ followi
    "섞지 않는다" 조항 폐기) 참고.
    **2026-12-01 수집 그래프 v3**: 챌린지 거리 계산은 위 두 source 대신
    `ig_mutuals`만 쓴다. 수집한 계정과 그 맞팔(followers ∩ following) 사이를 edge로
-   보고, 상대가 가입했는지는 따지지 않는다. 맞팔 조건은 그대로다. 위 두 source는
+   보고, 상대가 가입했는지는 따지지 않는다. 맞팔 조건은 그대로다. 수집한 계정의
+   팔로잉 목록(한쪽 방향)도 해시로 저장하지만(`ig_following`), 이것만으로는 edge로 쓰지
+   않고 둘 다 수집된 두 계정이 서로의 팔로잉에 있을 때 맞팔로 확정하는 데만 쓴다. 위 두 source는
    로그인 기반 v2 화면(`/result`, `/me` 등)에만 남는다.
 6. 정확한 위치(GPS, 주소)는 수집·저장하지 않는다. "연결된 세상" 시각화용으로는
    국가+도시 단위까지만 선택적으로 받고, 첫 진입이나 가입 과정에는 절대 끼워

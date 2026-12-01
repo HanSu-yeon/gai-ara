@@ -15,10 +15,13 @@ export const maxDuration = 150;
 /**
  * 2026-12-01 수집 그래프 v3 — 로그인 없이 챌린지를 만든다.
  *
- * 1. 대상 아이디로 기존 챌린지가 있으면 그것을 쓴다(대상당 1개).
- * 2. 새 챌린지는 비공개로 만들고, 대상 계정을 수집할 수 있을 때만 공개한다.
- *    수집할 수 없으면(비공개·없음·한도·장애) 지운다.
- * 3. 내 아이디를 함께 넣었으면 내 계정도 수집해 첫 참여자로 넣는다.
+ * - `private`(혼자보기, 기본): "나와 이 사람 몇 다리". 내 아이디가 필요하고, 목록에
+ *   오르지 않으며, 같은 대상으로 여러 개 만들 수 있다.
+ * - `public`: 여러 사람이 함께 찾는 챌린지. 대상당 1개라 이미 있으면 그것을 쓰고,
+ *   대상 계정 확인을 통과해야 목록에 오른다.
+ *
+ * 새로 만든 챌린지는 대상 계정을 수집할 수 없으면(비공개·없음·한도·장애) 지운다.
+ * 내 아이디를 넣었으면 내 계정도 수집해 첫 참여자로 넣는다.
  *
  * 평문 아이디는 해시·마스킹·HikerAPI 호출에만 쓰고 버린다.
  */
@@ -29,16 +32,20 @@ export async function POST(request: NextRequest) {
 
   const parsed = createScrapedChallengeSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "이름과 인스타 아이디를 확인해주세요." }, { status: 400 });
+    const customIssue = parsed.error.issues.find((issue) => issue.code === "custom");
+    return NextResponse.json({ error: customIssue?.message ?? "이름과 인스타 아이디를 확인해주세요." }, { status: 400 });
   }
-  const { displayName, targetUsername, myUsername } = parsed.data;
+  const { displayName, targetUsername, myUsername, visibility } = parsed.data;
   if (myUsername && normalizeUsername(myUsername) === normalizeUsername(targetUsername)) {
     return rejectResponse("same_as_target", "member");
   }
 
   const targetHash = hashInstagramUsername(targetUsername);
+  const targetMasked = maskInstagramUsername(normalizeUsername(targetUsername));
   const requesterIpHash = hashRequesterIp(request.headers);
-  const created = await createChallenge(displayName, targetHash, maskInstagramUsername(normalizeUsername(targetUsername)));
+  // 이름을 안 적으면(첫 화면의 빠른 확인) 마스킹된 아이디를 이름으로 쓴다. 평문 아이디를
+  // 이름 칸에 넣으면 DB에 평문이 남으므로 그렇게 하지 않는다.
+  const created = await createChallenge(displayName ?? targetMasked, targetHash, targetMasked, visibility);
   const challenge = await getChallengeByToken(created.token);
   if (!challenge) throw new Error("challenge missing after create");
 
@@ -54,7 +61,7 @@ export async function POST(request: NextRequest) {
       await deleteChallenge(challenge.id);
       return rejectResponse(target.reason, "target");
     }
-    await publishChallenge(challenge.id);
+    if (visibility === "public") await publishChallenge(challenge.id);
   }
   // 이미 있던 챌린지는 대상 수집에 실패해도 남긴다(다른 사람 맞팔 속 대상으로 이어질 수 있다).
 
@@ -64,6 +71,7 @@ export async function POST(request: NextRequest) {
 
   const body: CreateScrapedChallengeResult = {
     status: created.status,
+    visibility: challenge.visibility,
     token: created.token,
     displayName: challenge.displayName,
     join: member ? await toJoinProgress(target, member, targetHash) : undefined,

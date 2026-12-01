@@ -134,6 +134,20 @@
       "when": 1796094140730,
       "tag": "0018_known_vindicator",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796095278551,
+      "tag": "0019_gray_rocket_racer",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796095993544,
+      "tag": "0020_low_doctor_doom",
+      "breakpoints": true
     }
   ]
 }

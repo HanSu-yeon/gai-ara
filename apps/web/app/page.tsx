@@ -1,33 +1,17 @@
 import Link from "next/link";
 import Image from "next/image";
 import { BrandHeader, Character } from "@/components/Brand";
-import { PublicChallengeEntry } from "@/components/PublicChallengeList";
+import { QuickCheckForm } from "@/components/QuickCheckForm";
 
 /**
- * 화면 01(첫 화면). 홈은 그래프를 보여주는 곳이 아니라 훅(hook)만
- * 담당한다(2026-09-15 협업형 챌린지 결정 §18) — CTA는 더 이상 `/result`로
- * 보내지 않고 챌린지 생성(`/create`)으로 이어진다.
+ * 화면 01(첫 화면). 2026-12-01 첫 화면 단순화 — 입력칸 두 개(내 아이디, 궁금한 사람
+ * 아이디)와 버튼 하나로 바로 "나랑 이 사람 몇 다리?"를 확인한다(혼자보기). 공개
+ * 챌린지는 아래 작은 링크로만 들어간다(구경하기 `/challenges`, 만들기 `/create`).
  *
- * **2026-09-15 수정 — 로그인+표시 이름을 마친 세션을 `/create`로
- * 리다이렉트하던 동작을 없앴다.** 로고를 눌러도 `/`에 머물 수 없어서
- * 답답하고(헤더 로고는 항상 `/`를 가리킨다), 랜딩에만 있는 것들(공개
- * 챌린지 입구, 개인정보처리방침)에 기존 사용자가 도달할 방법이 사라지는
- * 문제가 있었다. 대신 세션 상태에 따라 메인 CTA의 목적지만 바꾼다 — 이미
- * 로그인+표시 이름이 끝났으면 `/login`을 한 번 거치게 하지 않고 곧장
- * `/create`로 보낸다.
- *
- * 2026-09-15 추가 결정 — 메인 후킹("혹시 나도 유명인이랑 건너건너 아는
- * 사이일까?")과 CTA는 그대로 두고, 그 아래에 "이 사람까지 진짜 이어질까?"
- * 공개 챌린지 입구(`PublicChallengeEntry`)를 둔다. 아직 만들 대상이
- * 떠오르지 않은 첫 방문자가 남이 만든 챌린지를 눌러 바로 참여해볼 수 있는
- * 입구다 — 목록은 그리지 않고 `/challenges`로 가는 버튼만 둔다. 헤더 우측
- * 알약은 "내 챌린지"(`/me`)가 쓰므로 한 화면에 같은 목적지 버튼이 두 개
- * 생기지 않는다. 이 섹션은 DB를 읽지 않는다.
+ * 인스타 뷰어 사이트처럼 단순한 구조를 따르되, "익명으로 몰래 보기" 분위기나
+ * 입력칸 위 광고는 따르지 않는다. 이 서비스는 친구에게 결과를 공유하는 쪽이다.
  */
 export default function LandingPage() {
-  // 2026-12-01 수집 그래프 v3: 로그인 없이 바로 만든다.
-  const createHref = "/create";
-
   return (
     <main className="brand-page landing-page">
       <BrandHeader />
@@ -42,19 +26,16 @@ export default function LandingPage() {
           <Character kind="curious" className="duo-character-flip" />
         </div>
         <h1>
-          혹시 나도 유명인이랑
+          나랑 이 사람,
           <br />
-          건너건너 아는 사이일까?
+          몇 다리?
         </h1>
-        <p className="subtitle">
-          아는 사람을 따라가다 보면
-          <br />
-          생각지도 못한 사람과 이어질지도 몰라요.
-        </p>
-        <Link className="primary-button" href={createHref}>
-          챌린지 만들어보기
-        </Link>
-        <PublicChallengeEntry />
+        <p className="subtitle">서로 팔로우하는 사이만 따라가요.</p>
+        <QuickCheckForm />
+        <nav className="landing-links" aria-label="공개 챌린지">
+          <Link href="/challenges">공개 챌린지 구경하기</Link>
+          <Link href="/create">공개 챌린지 만들기</Link>
+        </nav>
         <section
           className="landing-basis"
           aria-labelledby="landing-basis-title"
@@ -114,6 +95,9 @@ export default function LandingPage() {
       </section>
       <Link href="/privacy" className="footer-link">
         개인정보처리방침
+      </Link>
+      <Link href="/opt-out" className="footer-link">
+        내 계정 빼기
       </Link>
     </main>
   );

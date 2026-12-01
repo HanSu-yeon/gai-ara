@@ -5,12 +5,13 @@ import {
   challengeMembers,
   getDb,
   igAccounts,
+  igFollowing,
   igMutuals,
   scrapeJobs,
   targetChallenges,
 } from "@gai-ara/db";
 import { computeMutuals } from "@gai-ara/ig-parser";
-import { collectRelationUsernames, costPerRequestMicro, fetchProfile, maxPagesPerRelation } from "./hiker";
+import { collectRelationUsernames, costPerRequestMicro, fetchProfile, maxPages } from "./hiker";
 import { hashInstagramUsername } from "./instagram-identity";
 import { shortestDistance, type NeighborFetcher } from "./scraped-graph";
 
@@ -65,7 +66,20 @@ function dailyPerIp(): number {
 
 /** 프로필 1번 + 팔로워·팔로잉 각각 최대 페이지 수만큼의 요청. */
 function maxJobCostMicro(): number {
-  return (1 + 2 * maxPagesPerRelation()) * costPerRequestMicro();
+  return (1 + maxPages("followers") + maxPages("following")) * costPerRequestMicro();
+}
+
+/** 주어진 해시 중 본인이 빼달라고 한 계정. 다른 계정을 수집할 때 다시 들어오지 않게 거른다. */
+async function optedOutAmong(hashes: string[]): Promise<Set<string>> {
+  const result = new Set<string>();
+  for (let i = 0; i < hashes.length; i += DB_CHUNK) {
+    const rows = await getDb()
+      .select({ hash: igAccounts.hash })
+      .from(igAccounts)
+      .where(and(inArray(igAccounts.hash, hashes.slice(i, i + DB_CHUNK)), eq(igAccounts.status, "opted_out")));
+    for (const row of rows) result.add(row.hash);
+  }
+  return result;
 }
 
 /** 요청 제한용 IP 식별자. 평문 IP는 저장하지 않는다. 헤더가 없으면 공용 값. */
@@ -222,9 +236,10 @@ async function collectAndIngest(jobId: string, accountHash: string, userId: stri
       collectRelationUsernames(userId, "followers"),
       collectRelationUsernames(userId, "following"),
     ]);
-    const mutualHashes = [...new Set(computeMutuals(followers.usernames, following.usernames).map(hashInstagramUsername))].filter(
-      (hash) => hash !== accountHash,
-    );
+    const listMutuals = new Set(computeMutuals(followers.usernames, following.usernames).map(hashInstagramUsername));
+    const followingAll = [...new Set(following.usernames.map(hashInstagramUsername))].filter((hash) => hash !== accountHash);
+    const blocked = await optedOutAmong(followingAll);
+    const followingHashes = followingAll.filter((hash) => !blocked.has(hash));
     const actualCost = (1 + followers.requests + following.requests) * costPerRequestMicro();
 
     let handledJobIds: string[] = [];
@@ -237,6 +252,25 @@ async function collectAndIngest(jobId: string, accountHash: string, userId: stri
         await tx.update(scrapeJobs).set({ costMicroUsd: actualCost }).where(eq(scrapeJobs.id, jobId));
         return;
       }
+      // 팔로잉 목록(한쪽 방향)을 저장하고, 이미 수집된 계정 중 나를 팔로잉하는 계정을 찾는다.
+      // 서로의 팔로잉에 있으면 팔로워 목록이 잘렸어도 맞팔로 확정한다.
+      await tx.delete(igFollowing).where(eq(igFollowing.ownerHash, accountHash));
+      for (let i = 0; i < followingHashes.length; i += DB_CHUNK) {
+        await tx
+          .insert(igFollowing)
+          .values(followingHashes.slice(i, i + DB_CHUNK).map((followeeHash) => ({ ownerHash: accountHash, followeeHash })))
+          .onConflictDoNothing();
+      }
+      const confirmed = new Set<string>();
+      for (let i = 0; i < followingHashes.length; i += DB_CHUNK) {
+        const rows = await tx
+          .select({ owner: igFollowing.ownerHash })
+          .from(igFollowing)
+          .where(and(eq(igFollowing.followeeHash, accountHash), inArray(igFollowing.ownerHash, followingHashes.slice(i, i + DB_CHUNK))));
+        for (const row of rows) confirmed.add(row.owner);
+      }
+      const mutualHashes = [...new Set([...listMutuals, ...confirmed])].filter((hash) => hash !== accountHash && !blocked.has(hash));
+
       await tx.delete(igMutuals).where(eq(igMutuals.ownerHash, accountHash));
       for (let i = 0; i < mutualHashes.length; i += DB_CHUNK) {
         await tx
@@ -263,7 +297,9 @@ async function collectAndIngest(jobId: string, accountHash: string, userId: stri
       // 저장 뒤에 새로 기다리기 시작한 작업은 멤버 등록이 안 됐으므로 건드리지 않는다.
       await db.update(scrapeJobs).set({ status: "done", finishedAt: new Date() }).where(inArray(scrapeJobs.id, handledJobIds));
     }
-  } catch {
+  } catch (error) {
+    // 원인만 남긴다(아이디·해시는 남기지 않는다).
+    console.warn(`[scrape] collection failed: ${error instanceof Error ? error.message : "unknown"}`);
     await db.update(scrapeJobs).set({ status: "failed", finishedAt: new Date() }).where(waitingJobs);
   }
 }
@@ -423,6 +459,7 @@ export async function optOutAccount(username: string): Promise<void> {
       .values({ hash, status: "opted_out", checkedAt: new Date() })
       .onConflictDoUpdate({ target: igAccounts.hash, set: { status: "opted_out", checkedAt: new Date(), scrapedAt: null, mutualCount: null } });
     await tx.delete(igMutuals).where(or(eq(igMutuals.ownerHash, hash), eq(igMutuals.mutualHash, hash)));
+    await tx.delete(igFollowing).where(or(eq(igFollowing.ownerHash, hash), eq(igFollowing.followeeHash, hash)));
     await tx.delete(challengeMembers).where(eq(challengeMembers.accountHash, hash));
     await tx.delete(targetChallenges).where(eq(targetChallenges.targetInstagramUsernameHash, hash));
   });

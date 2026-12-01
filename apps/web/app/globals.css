@@ -387,3 +387,13 @@ h1 em { color:var(--color-tangerine); font-style:normal; }
 
 .referral-dark-page .small-link { background: rgba(255, 255, 255, .08); color: #fbf3e4; }
 .privacy-page a.text-link { text-decoration: underline; }
+
+/* 2026-12-01 첫 화면 단순화 — 빠른 확인 폼 아래 공개 챌린지 링크 두 개. */
+.quick-check-form { width:100%; margin-top:20px; }
+.landing-links { display:flex; justify-content:space-between; width:100%; margin-top:18px; padding-top:14px; border-top:1px solid rgb(24 86 58 / 10%); font-size:13.5px; font-weight:700; }
+.landing-links a:first-child { color:#18563a; }
+.landing-links a:last-child { color:#5d6b62; }
+
+/* 2026-12-01 카카오 애드핏 배너 — 광고임을 작게 표시하고 가운데 정렬한다. */
+.adfit-banner { display:flex; flex-direction:column; align-items:center; width:100%; }
+.adfit-label { align-self:flex-start; margin-bottom:4px; color:#8a948d; font-size:10.5px; font-weight:700; letter-spacing:.02em; }

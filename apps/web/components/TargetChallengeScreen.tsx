@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { JoinProgress, MemberResult, ScrapedChallengeInfo } from "@gai-ara/shared";
 import { BrandHeader, Centered, Character, StatusMessage } from "@/components/Brand";
 import { ChallengePathStrip } from "@/components/ChallengePathStrip";
+import { AdfitBanner } from "@/components/AdfitBanner";
 import { formatConnectionHeadline, formatConnectionPhrase } from "@/lib/distance-copy";
 import { trackEvent } from "@/lib/analytics";
 import { postJson, takePendingJoin } from "@/lib/join-client";
@@ -24,7 +25,8 @@ const MAX_POLLS = 120;
 const MAX_POLL_ERRORS = 3;
 
 /**
- * `/t/{token}` — 2026-12-01 수집 그래프 v3. 로그인 없이 열리고, "나도 연결
+ * `/t/{token}` — 2026-12-01 수집 그래프 v3. 혼자보기(`visibility = private`)는 "나랑
+ * {이름} 몇 다리일까?" 문구를 쓰고 참여자 수를 보여주지 않는다. 로그인 없이 열리고, "나도 연결
  * 보태기"는 내 인스타 아이디만 받는다. 수집이 끝날 때까지 여기서 상태를 묻고,
  * 끝나면 내 기준 결과(거리, 대상과의 공통 맞팔 수)를 한 번 보여준다.
  *
@@ -177,6 +179,7 @@ export default function TargetChallengeScreen() {
   }
 
   const found = info.status === "found" && info.distance !== null;
+  const isPrivate = info.visibility === "private";
   const headline = found ? formatConnectionHeadline(info.distance as number) : null;
 
   return (
@@ -190,7 +193,7 @@ export default function TargetChallengeScreen() {
             <br />
             {headline.top} {headline.bottom === "아는 사이" ? "이어지는 길을 발견했어요" : headline.bottom}
           </p>
-          <TargetMaskedUsername masked={info.targetInstagramUsernameMasked} />
+          <TargetMaskedUsername masked={info.targetInstagramUsernameMasked} displayName={info.displayName} />
           <ChallengePathStrip targetDisplayName={info.displayName} distance={info.distance as number} lastConnectorCount={1} visibleLastConnectorNames={[]} />
         </>
       ) : (
@@ -201,15 +204,25 @@ export default function TargetChallengeScreen() {
             <Character kind="curious" className="duo-character-flip" />
           </div>
           <h1 className="upload-heading">
-            우리 진짜 <span className="challenge-target-name">{info.displayName}까지</span>
-            <br />
-            닿을 수 있을까?
+            {isPrivate ? (
+              <>
+                나랑 <span className="challenge-target-name">{info.displayName}</span>
+                <br />
+                몇 다리일까?
+              </>
+            ) : (
+              <>
+                우리 진짜 <span className="challenge-target-name">{info.displayName}까지</span>
+                <br />
+                닿을 수 있을까?
+              </>
+            )}
           </h1>
-          <TargetMaskedUsername masked={info.targetInstagramUsernameMasked} />
+          <TargetMaskedUsername masked={info.targetInstagramUsernameMasked} displayName={info.displayName} />
           <p className="subtitle">아직 가는 길을 찾고 있어요.</p>
         </>
       )}
-      <p className="status-caption">{info.participantCount}명이 연결을 보탰어요.</p>
+      {!isPrivate && <p className="status-caption">{info.participantCount}명이 연결을 보탰어요.</p>}
 
       <JoinSection
         join={join}
@@ -218,12 +231,14 @@ export default function TargetChallengeScreen() {
         onOpen={() => setJoin({ kind: "form", error: null })}
         onSubmit={handleJoin}
         displayName={info.displayName}
+        isPrivate={isPrivate}
       />
 
       <button type="button" className={join.kind === "done" ? "primary-button mt-5" : "public-challenges-more mt-4"} onClick={handleShareChallenge} disabled={sharing}>
-        {sharing ? "공유하는 중…" : "챌린지 공유하기"}
+        {sharing ? "공유하는 중…" : isPrivate ? "링크 공유하기" : "챌린지 공유하기"}
       </button>
       <Link href="/create" className="text-link text-xs mt-4">다른 사람으로 만들어보기 →</Link>
+      <AdfitBanner slot="result" className="mt-6" />
     </main>
   );
 }
@@ -235,6 +250,7 @@ function JoinSection({
   onOpen,
   onSubmit,
   displayName,
+  isPrivate,
 }: {
   join: JoinState;
   myUsername: string;
@@ -242,11 +258,12 @@ function JoinSection({
   onOpen: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   displayName: string;
+  isPrivate: boolean;
 }) {
   if (join.kind === "idle") {
     return (
       <>
-        <button type="button" className="primary-button mt-5" onClick={onOpen}>나도 연결 보태기</button>
+        <button type="button" className="primary-button mt-5" onClick={onOpen}>{isPrivate ? "나도 확인해보기" : "나도 연결 보태기"}</button>
         <p className="status-caption">내 인스타 아이디만 있으면 돼요. 서로 팔로우하는 사이만 사용해요.</p>
       </>
     );
@@ -260,6 +277,7 @@ function JoinSection({
           <br />
           몇 분 걸릴 수 있어요. 화면을 닫아도 결과는 반영돼요.
         </p>
+        <AdfitBanner slot="wait" className="mt-4" />
       </section>
     );
   }
@@ -290,7 +308,7 @@ function JoinSection({
         className="username-input"
       />
       {join.error && <div role="alert" className="error-message"><p>{join.error}</p></div>}
-      <button type="submit" className="primary-button mt-4" disabled={!myUsername.trim()}>연결 보태기</button>
+      <button type="submit" className="primary-button mt-4" disabled={!myUsername.trim()}>{isPrivate ? "확인하기" : "연결 보태기"}</button>
       <p className="status-caption">공개 계정만 참여할 수 있어요. 비밀번호는 묻지 않아요.</p>
       <p className="status-caption">건너건너 이어지는 중간 사람의 정보는 공개되지 않아요.</p>
     </form>
@@ -318,7 +336,8 @@ function MemberResultNote({ result, displayName }: { result: MemberResult | null
   );
 }
 
-function TargetMaskedUsername({ masked }: { masked: string | null }) {
-  if (!masked) return null;
+function TargetMaskedUsername({ masked, displayName }: { masked: string | null; displayName?: string }) {
+  // 첫 화면 빠른 확인은 마스킹된 아이디를 이름으로 쓰므로, 같은 값을 두 번 보여주지 않는다.
+  if (!masked || masked === displayName) return null;
   return <p className="target-masked-username">{masked}</p>;
 }

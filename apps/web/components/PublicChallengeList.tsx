@@ -7,7 +7,7 @@ import { formatChallengeListStatus } from "@/lib/distance-copy";
  * "이 사람까지 진짜 이어질까?" 공개 챌린지 — 2026-09-15 결정.
  *
  * **공개 챌린지 목록을 볼 수 있는 곳은 `/challenges` 한 곳뿐이다.** 홈은
- * 목록을 직접 그리지 않고 그 화면으로 가는 버튼만 두고(`PublicChallengeEntry`),
+ * 목록을 직접 그리지 않고 그 화면으로 가는 링크만 두고(2026-12-01 첫 화면 단순화),
  * `/create`에는 아예 노출하지 않는다. 목록이 여러 화면에 흩어지면 홈이
  * 대시보드처럼 보이고 "어디서 뭘 보는 화면인지"가 흐려지기 때문이다.
  * (자기가 만들었거나 참여한 챌린지를 모아 보는 `/me`는 별개다 — 거기서는
@@ -130,32 +130,5 @@ export function ChallengeRows({
         );
       })}
     </ul>
-  );
-}
-
-/**
- * 홈(화면 01) 본문에 두는 발견 입구 — 2026-09-15 결정. 목록을 미리 그리지
- * 않고 제목·보조 카피와 함께 `/challenges`로 가는 버튼만 둔다. 헤더 우측은
- * "내 챌린지"(`/me`)가 쓰므로, 발견 쪽 입구는 홈 본문이 맡는다.
- *
- * 공개 챌린지 수와 무관하게 항상 보여준다 — 화면을 이동하는 버튼이라 홈의
- * 구성이 DB 상태에 따라 나타났다 사라지지 않는 편이 낫고, 비어 있는 경우는
- * `/challenges`가 자기 화면에서 안내한다. 덕분에 홈 렌더링에 DB 조회가
- * 하나도 추가되지 않는다.
- */
-export function PublicChallengeEntry() {
-  return (
-    <section className="public-challenges" aria-labelledby="public-challenges-title">
-      <h2 id="public-challenges-title">이 사람까지 진짜 이어질까?</h2>
-      <p className="public-challenges-lead">아는 사이가 모여 건너건너 이어져요.</p>
-      <TrackedLink
-        href="/challenges"
-        className="public-challenges-more"
-        event="challenge_list_open"
-        params={{ source: "home" }}
-      >
-        진행 중인 챌린지 보기 →
-      </TrackedLink>
-    </section>
   );
 }

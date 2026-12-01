@@ -343,11 +343,25 @@ export type SessionInfo = z.infer<typeof sessionInfoSchema>;
  */
 export const instagramUsernameInputSchema = z.string().trim().regex(/^@?[A-Za-z0-9._]{1,30}$/);
 
-export const createScrapedChallengeSchema = z.object({
-  displayName: z.string().trim().min(1).max(30),
-  targetUsername: instagramUsernameInputSchema,
-  myUsername: instagramUsernameInputSchema.optional(),
-});
+/**
+ * `visibility`: `private`(혼자보기, 기본)는 목록에 오르지 않고 내 아이디가 필요하다.
+ * `public`은 대상당 1개인 공개 챌린지로, 내 아이디는 선택이다.
+ */
+export const challengeVisibilitySchema = z.enum(["public", "private"]);
+export type ChallengeVisibility = z.infer<typeof challengeVisibilitySchema>;
+
+export const createScrapedChallengeSchema = z
+  .object({
+    /** 비우면 서버가 마스킹된 대상 아이디(`@hye****ia`)를 이름으로 쓴다(평문 아이디 미저장). */
+    displayName: z.string().trim().min(1).max(30).optional(),
+    targetUsername: instagramUsernameInputSchema,
+    myUsername: instagramUsernameInputSchema.optional(),
+    visibility: challengeVisibilitySchema.default("private"),
+  })
+  .refine((input) => input.visibility === "public" || Boolean(input.myUsername), {
+    message: "혼자보기는 내 아이디가 필요해요.",
+    path: ["myUsername"],
+  });
 export type CreateScrapedChallengeInput = z.infer<typeof createScrapedChallengeSchema>;
 
 export const scrapeRejectReasonSchema = z.enum(["private", "not_found", "opted_out", "budget", "rate_limited", "upstream", "same_as_target"]);
@@ -374,6 +388,7 @@ export type JoinProgress = z.infer<typeof joinProgressSchema>;
 
 export const createScrapedChallengeResultSchema = z.object({
   status: z.enum(["created", "duplicate"]),
+  visibility: challengeVisibilitySchema,
   token: z.string(),
   displayName: z.string(),
   /** 내 아이디를 함께 넣었을 때만 있다. */
@@ -386,6 +401,7 @@ export const challengeProgressRequestSchema = z.object({ jobIds: z.array(z.strin
 
 export const scrapedChallengeInfoSchema = z.object({
   displayName: z.string(),
+  visibility: challengeVisibilitySchema,
   targetInstagramUsernameMasked: z.string().nullable(),
   status: z.enum(["searching", "found"]),
   distance: z.number().int().nonnegative().nullable(),

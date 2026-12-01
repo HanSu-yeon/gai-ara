@@ -30,6 +30,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
 
   const body: ScrapedChallengeInfo = {
     displayName: challenge.displayName,
+    visibility: challenge.visibility,
     targetInstagramUsernameMasked: challenge.targetInstagramUsernameMasked,
     status: challenge.resultDistance === null ? "searching" : "found",
     distance: challenge.resultDistance,

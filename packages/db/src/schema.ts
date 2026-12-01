@@ -8,6 +8,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 /**
  * 참여자. Instagram username은 절대 평문으로 저장하지 않는다.
@@ -357,6 +358,13 @@ export const targetChallenges = pgTable("target_challenges", {
   resultDistance: integer("result_distance"),
   resultComputedAt: timestamp("result_computed_at", { withTimezone: true }),
   /**
+   * 2026-12-01 공개/혼자보기 분리. `public`은 여러 사람이 함께 찾는 챌린지로 대상당
+   * 1개이고 대상 확인 뒤 목록에 오른다. `private`(혼자보기)는 "나와 이 사람 몇 다리"를
+   * 확인하는 용도로, 목록에 오르지 않고 링크를 아는 사람만 열 수 있으며 같은 대상으로
+   * 여러 개 만들 수 있다. 목록 노출 여부 자체는 `is_public`이 맡는다.
+   */
+  visibility: text("visibility", { enum: ["public", "private"] }).notNull().default("private"),
+  /**
    * 2026-09-15 "홈 공개 챌린지 목록" 결정 — 홈(화면 01)에 노출해도 되는
    * 챌린지인지 여부. **기본값은 false이고, 사용자용 공개/비공개 설정 UI는
    * 만들지 않는다** — 운영자가 유명인/크리에이터처럼 공개해도 되는 대상만
@@ -395,7 +403,10 @@ export const targetChallenges = pgTable("target_challenges", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   tokenUnique: uniqueIndex("target_challenges_token_key").on(table.token),
-  targetHashUnique: uniqueIndex("target_challenges_target_hash_key").on(table.targetInstagramUsernameHash),
+  // 대상당 1개 제약은 공개 챌린지에만 건다(혼자보기는 각자 따로 만든다).
+  targetHashUnique: uniqueIndex("target_challenges_target_hash_key")
+    .on(table.targetInstagramUsernameHash)
+    .where(sql`visibility = 'public'`),
 }));
 
 /**
@@ -464,6 +475,21 @@ export const igMutuals = pgTable("ig_mutuals", {
 }, (table) => ({
   pk: uniqueIndex("ig_mutuals_owner_mutual_key").on(table.ownerHash, table.mutualHash),
   mutualIdx: index("ig_mutuals_mutual_idx").on(table.mutualHash),
+}));
+
+/**
+ * 2026-12-01 — 수집한 계정의 팔로잉 목록(해시). 한쪽 방향 정보라 이것만으로는 절대
+ * edge로 쓰지 않는다. 둘 다 수집된 두 계정이 서로의 팔로잉에 있을 때만 맞팔로 확정해
+ * `ig_mutuals`에 넣는 데 쓴다. 팔로잉은 한 페이지에 약 200명이라 싸게 다 받을 수 있고,
+ * 비싼 팔로워 목록(페이지당 25명)이 잘려도 참여자끼리의 맞팔은 놓치지 않는다.
+ * opt-out하면 owner·followee 양쪽 모두 지운다.
+ */
+export const igFollowing = pgTable("ig_following", {
+  ownerHash: text("owner_hash").notNull(),
+  followeeHash: text("followee_hash").notNull(),
+}, (table) => ({
+  pk: uniqueIndex("ig_following_owner_followee_key").on(table.ownerHash, table.followeeHash),
+  followeeIdx: index("ig_following_followee_idx").on(table.followeeHash),
 }));
 
 export const scrapeJobStatus = ["starting", "running", "done", "failed"] as const;
