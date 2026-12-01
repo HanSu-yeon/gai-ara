@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { getDb, challengeParticipants, targetChallenges } from "@gai-ara/db";
+import { getDb, challengeMembers, challengeParticipants, targetChallenges } from "@gai-ara/db";
 
 export interface ChallengeRecord {
   token: string;
@@ -11,7 +11,9 @@ export interface ChallengeDetail {
   displayName: string;
   targetInstagramUsernameHash: string;
   targetInstagramUsernameMasked: string | null;
-  creatorParticipantId: string;
+  creatorParticipantId: string | null;
+  /** 2026-12-01 v3: 저장된 수집 그래프 거리. null이면 찾는 중. */
+  resultDistance: number | null;
 }
 
 export type CreateChallengeResult =
@@ -43,7 +45,6 @@ export type CreateChallengeResult =
  * masked 값을 추가하지 않는다(스펙 밖 범위).
  */
 export async function createChallenge(
-  creatorParticipantId: string,
   displayName: string,
   targetInstagramUsernameHash: string,
   targetInstagramUsernameMasked: string,
@@ -51,21 +52,16 @@ export async function createChallenge(
   const db = getDb();
   const token = randomBytes(16).toString("hex");
 
+  // 2026-12-01 v3: 로그인이 없어 만든 사람을 남기지 않는다. 만든 사람이 내
+  // 아이디를 함께 넣으면 호출부가 그 계정을 수집한 뒤 멤버로 넣는다.
   try {
-    return await db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(targetChallenges)
-        .values({ creatorParticipantId, displayName, targetInstagramUsernameHash, targetInstagramUsernameMasked, token })
-        .returning({ id: targetChallenges.id, token: targetChallenges.token });
-      if (!row) throw new Error("challenge insert returned no row");
-
-      await tx
-        .insert(challengeParticipants)
-        .values({ challengeId: row.id, participantId: creatorParticipantId })
-        .onConflictDoNothing();
-
-      return { status: "created", token: row.token };
-    });
+    const [row] = await db
+      .insert(targetChallenges)
+      // 대상 계정을 확인하기 전까지는 공개 목록에 올리지 않는다(`publishChallenge`).
+      .values({ displayName, targetInstagramUsernameHash, targetInstagramUsernameMasked, token, isPublic: false })
+      .returning({ token: targetChallenges.token });
+    if (!row) throw new Error("challenge insert returned no row");
+    return { status: "created", token: row.token };
   } catch (error) {
     if (error instanceof Error && /target_instagram_username_hash/.test(error.message)) {
       const existing = await getChallengeByTargetHash(targetInstagramUsernameHash);
@@ -73,6 +69,16 @@ export async function createChallenge(
     }
     throw error;
   }
+}
+
+/** 2026-12-01 v3: 대상 계정을 확인한 뒤 공개 목록에 올린다. */
+export async function publishChallenge(challengeId: string): Promise<void> {
+  await getDb().update(targetChallenges).set({ isPublic: true }).where(eq(targetChallenges.id, challengeId));
+}
+
+/** 2026-12-01 v3: 대상을 수집하지 못해 방금 만든 챌린지를 되돌릴 때만 쓴다. */
+export async function deleteChallenge(challengeId: string): Promise<void> {
+  await getDb().delete(targetChallenges).where(eq(targetChallenges.id, challengeId));
 }
 
 /** 이미 같은 target을 가리키는 챌린지가 있는지 조회한다(내부용, 중복 생성 판정에만 쓴다). */
@@ -141,14 +147,13 @@ export async function getChallengePublicInfo(token: string): Promise<{ displayNa
 }
 
 /**
- * 2026-09-15 "홈 공개 챌린지 목록" 결정 — 홈(화면 01)에 보여줄 공개
- * 챌린지만 가져온다. `is_public = true`로 **운영자가 직접 지정한** 챌린지만
- * 대상이며, 사용자가 만든 챌린지는 기본값(false) 그대로라 절대 여기 섞이지
- * 않는다(`AGENTS.md` §1 원칙 3 — 사람을 찾아내는 디렉터리를 만들지 않는다).
+ * `/challenges` 공개 목록. 2026-12-01 결정으로 모든 챌린지가 공개다
+ * (`is_public` 기본값 true). 단 새 챌린지는 대상 계정 확인이 끝날 때까지
+ * `is_public = false`로 숨겨 둔다(`publishChallenge`).
  *
- * `participantCount`는 `challenge_participants` 행 수 그대로이고, 이
- * 사람들이 곧 그 챌린지의 실제 start-set이다(`computeChallengeReachability`) —
- * 목록의 "N명 참여"는 장식이 아니라 탐색에 실제로 쓰이는 숫자다.
+ * `participantCount`는 수집 그래프 v3의 `challenge_members` 행 수이고, 이
+ * 사람들이 곧 그 챌린지의 실제 시작점이다 — 목록의 "N명 참여"는 장식이 아니라
+ * 탐색에 실제로 쓰이는 숫자다.
  *
  * `id`/`targetInstagramUsernameHash`는 진행 상황 계산(서버 전용)에만 쓰고
  * 클라이언트로 내보내지 않는다 — 홈은 서버 컴포넌트에서 이 함수를 직접
@@ -173,11 +178,14 @@ export interface PublicChallengeSummary {
    */
   targetInstagramUsernameMasked: string | null;
   participantCount: number;
+  /** 2026-12-01 v3: 저장된 수집 그래프 거리. null이면 찾는 중. */
+  resultDistance: number | null;
 }
 
 export async function listPublicChallenges(limit?: number): Promise<PublicChallengeSummary[]> {
   const db = getDb();
-  const participantCount = sql<number>`count(${challengeParticipants.id})`.mapWith(Number);
+  // 2026-12-01 v3: 참여자 수는 인스타 해시 멤버(`challenge_members`) 기준이다.
+  const participantCount = sql<number>`count(${challengeMembers.accountHash})`.mapWith(Number);
 
   const query = db
     .select({
@@ -187,9 +195,10 @@ export async function listPublicChallenges(limit?: number): Promise<PublicChalle
       targetInstagramUsernameHash: targetChallenges.targetInstagramUsernameHash,
       targetInstagramUsernameMasked: targetChallenges.targetInstagramUsernameMasked,
       participantCount,
+      resultDistance: targetChallenges.resultDistance,
     })
     .from(targetChallenges)
-    .leftJoin(challengeParticipants, eq(challengeParticipants.challengeId, targetChallenges.id))
+    .leftJoin(challengeMembers, eq(challengeMembers.challengeId, targetChallenges.id))
     .where(eq(targetChallenges.isPublic, true))
     .groupBy(targetChallenges.id)
     .orderBy(desc(participantCount), desc(targetChallenges.createdAt));
@@ -220,6 +229,7 @@ export async function listMyChallenges(participantId: string): Promise<MyChallen
     target_instagram_username_hash: string;
     target_instagram_username_masked: string | null;
     participant_count: number;
+    result_distance: number | null;
     is_creator: boolean;
   }>(sql`
     SELECT
@@ -228,7 +238,8 @@ export async function listMyChallenges(participantId: string): Promise<MyChallen
       tc.display_name,
       tc.target_instagram_username_hash,
       tc.target_instagram_username_masked,
-      (SELECT count(*) FROM challenge_participants x WHERE x.challenge_id = tc.id) AS participant_count,
+      (SELECT count(*) FROM challenge_members x WHERE x.challenge_id = tc.id) AS participant_count,
+      tc.result_distance,
       (tc.creator_participant_id = ${participantId}) AS is_creator
     FROM target_challenges tc
     WHERE tc.creator_participant_id = ${participantId}
@@ -246,6 +257,7 @@ export async function listMyChallenges(participantId: string): Promise<MyChallen
     targetInstagramUsernameHash: row.target_instagram_username_hash,
     targetInstagramUsernameMasked: row.target_instagram_username_masked,
     participantCount: Number(row.participant_count),
+    resultDistance: row.result_distance,
     isCreator: row.is_creator,
   }));
 }
@@ -279,6 +291,7 @@ export async function getChallengeByToken(token: string): Promise<ChallengeDetai
       targetInstagramUsernameHash: targetChallenges.targetInstagramUsernameHash,
       targetInstagramUsernameMasked: targetChallenges.targetInstagramUsernameMasked,
       creatorParticipantId: targetChallenges.creatorParticipantId,
+      resultDistance: targetChallenges.resultDistance,
     })
     .from(targetChallenges)
     .where(eq(targetChallenges.token, token))

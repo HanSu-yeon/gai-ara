@@ -69,3 +69,25 @@ const CHALLENGE_CREATE_WINDOWS: WindowConfig[] = [
 export function checkChallengeCreateRateLimit(participantId: string): RateLimitResult {
   return checkWindows("challenge-create", participantId, CHALLENGE_CREATE_WINDOWS, Date.now());
 }
+
+/**
+ * 2026-12-01 수집 그래프 v3 — 로그인이 없는 경로(참여, opt-out)용 IP 해시 기준 한도.
+ * 돈이 드는 수집 자체는 DB 장부로 막고(`scrape-service.ts`), 여기서는 돈은 안 들지만
+ * 전체 재계산을 일으키는 요청이 쏟아지는 것만 막는다. 위의 알려진 한계가 그대로 있다.
+ */
+const SCRAPED_JOIN_WINDOWS: WindowConfig[] = [
+  { limit: 10, windowMs: 60_000 },
+  { limit: 60, windowMs: 60 * 60_000 },
+];
+const OPT_OUT_WINDOWS: WindowConfig[] = [
+  { limit: 3, windowMs: 60_000 },
+  { limit: 10, windowMs: 24 * 60 * 60_000 },
+];
+
+export function checkScrapedJoinRateLimit(ipHash: string): RateLimitResult {
+  return checkWindows("scraped-join", ipHash, SCRAPED_JOIN_WINDOWS, Date.now());
+}
+
+export function checkOptOutRateLimit(ipHash: string): RateLimitResult {
+  return checkWindows("opt-out", ipHash, OPT_OUT_WINDOWS, Date.now());
+}

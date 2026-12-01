@@ -603,6 +603,24 @@ username으로 챌린지를 빠르게 반복 생성하면 사실상 무제한 �
   [01_DB_SCHEMA.md §4.10](./01_DB_SCHEMA.md#410-follows에-필요한-인덱스--2026-09-14-적용됨)
   참고. 이미 마이그레이션 적용됨(`0010_uneven_aaron_stack.sql`).
 
+## 8A. 수집 그래프 v3 챌린지 (2026-12-01, 구현, dev 브랜치에서 검증)
+
+§8의 챌린지 엔드포인트를 로그인 없는 형태로 대체한다. 상세는
+[04_SCRAPED_GRAPH_SPEC.md](./04_SCRAPED_GRAPH_SPEC.md) §6. 요청·응답 스키마는
+`packages/shared/src/schemas.ts`의 "수집 그래프 v3" 블록.
+
+| 엔드포인트 | 요청 | 응답 |
+| :-- | :-- | :-- |
+| `POST /api/challenges` | `{ displayName, targetUsername, myUsername? }` | `{ status, token, displayName, join? }`, 대상 수집 불가 시 422/429/502 + `reason` |
+| `POST /api/challenges/{token}/join` | `{ myUsername }` | `JoinProgress` (`running`/`done`/`failed`), 거절 시 422/429/502 + `reason` |
+| `POST /api/challenges/{token}/progress` | `{ jobIds }` | `JoinProgress`, 이 챌린지의 작업만 받는다 |
+| `GET /api/challenges/{token}` | | `{ displayName, targetInstagramUsernameMasked, status, distance, participantCount }` |
+| `POST /api/opt-out` | `{ username }` | `{ ok: true }` (계정 존재 여부와 무관하게 같은 응답) |
+
+- `reason`은 입력한 계정 자신에 대한 것(`private`, `not_found`, `opted_out`)이거나
+  한도(`budget`, `rate_limited`), 외부 장애(`upstream`)뿐이다.
+- 평문 아이디는 해시·마스킹·HikerAPI 호출에만 쓰고 응답·로그·DB에 남기지 않는다.
+
 ## 9. Related Documents
 
 - **Concept_Design**: N/A - [00_DEVELOPMENT_PRINCIPLES.md §6](./00_DEVELOPMENT_PRINCIPLES.md#6-related-documents)와

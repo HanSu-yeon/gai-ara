@@ -347,9 +347,15 @@ export const targetChallenges = pgTable("target_challenges", {
   token: text("token").notNull(),
   displayName: text("display_name").notNull(),
   targetInstagramUsernameHash: text("target_instagram_username_hash").notNull(),
+  // 2026-12-01 v3: 로그인 없이 만들 수 있으므로 null 허용(v2 챌린지만 값이 있다).
   creatorParticipantId: uuid("creator_participant_id")
-    .notNull()
     .references(() => participants.id, { onDelete: "cascade" }),
+  /**
+   * 2026-12-01 v3: 수집 그래프 기준 최단 거리(멤버 → 대상). null이면 찾는 중.
+   * 수집 작업이 끝날 때마다 다시 계산해 저장하고, 화면은 이 값만 읽는다.
+   */
+  resultDistance: integer("result_distance"),
+  resultComputedAt: timestamp("result_computed_at", { withTimezone: true }),
   /**
    * 2026-09-15 "홈 공개 챌린지 목록" 결정 — 홈(화면 01)에 노출해도 되는
    * 챌린지인지 여부. **기본값은 false이고, 사용자용 공개/비공개 설정 UI는
@@ -362,7 +368,9 @@ export const targetChallenges = pgTable("target_challenges", {
    * 공개 대상이 소수(홈에 3~5개)라 별도 인덱스를 두지 않는다 — 전체
    * 챌린지 수가 인덱스가 필요한 규모가 되면 그때 partial index를 추가한다.
    */
-  isPublic: boolean("is_public").notNull().default(false),
+  // 2026-12-01 결정: 위 설명은 이전 정책이다. 이제 모든 챌린지를 공개
+  // 목록에 올린다(기본값 true, 기존 비공개 챌린지도 전부 공개로 전환).
+  isPublic: boolean("is_public").notNull().default(true),
   /**
    * 2026-09-15 — "공유하기" 버튼이 실제로 공유/복사까지 완료된 횟수
    * (운영자 전용 지표). 공개 API 응답(`challengePublicResultSchema` 등)
@@ -427,4 +435,76 @@ export const challengeParticipants = pgTable("challenge_participants", {
     table.challengeId,
     table.participantId,
   ),
+}));
+
+/**
+ * 2026-12-01 수집 그래프 v3(`docs/03_Technical_Specs/04_SCRAPED_GRAPH_SPEC.md`).
+ * 아래 테이블은 로그인과 무관하다. 노드는 인스타 username의 HMAC 해시이고,
+ * 평문 username은 어디에도 저장하지 않는다.
+ */
+
+export const igAccountStatus = ["public", "private", "not_found", "opted_out"] as const;
+
+/** 상태를 확인했거나 수집한 계정. `scrapedAt`은 맞팔 수집이 성공한 마지막 시각. */
+export const igAccounts = pgTable("ig_accounts", {
+  hash: text("hash").primaryKey(),
+  status: text("status", { enum: igAccountStatus }).notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  scrapedAt: timestamp("scraped_at", { withTimezone: true }),
+  mutualCount: integer("mutual_count"),
+});
+
+/**
+ * 수집 결과. owner는 수집된 계정, mutual은 owner의 followers ∩ following에
+ * 있는 계정이다. 방향 없는 edge로 쓴다. 재수집 시 owner의 행을 통째로 교체한다.
+ */
+export const igMutuals = pgTable("ig_mutuals", {
+  ownerHash: text("owner_hash").notNull(),
+  mutualHash: text("mutual_hash").notNull(),
+}, (table) => ({
+  pk: uniqueIndex("ig_mutuals_owner_mutual_key").on(table.ownerHash, table.mutualHash),
+  mutualIdx: index("ig_mutuals_mutual_idx").on(table.mutualHash),
+}));
+
+export const scrapeJobStatus = ["starting", "running", "done", "failed"] as const;
+export const scrapeJobRole = ["target", "member"] as const;
+
+/**
+ * 수집 작업이자 비용 장부. 로그인이 없으므로 클라이언트는 job id로 상태를 묻는다.
+ *
+ * - `starting`: 예산·IP 한도를 잠금 안에서 확인하고 HikerAPI를 부르기 전에 먼저 넣는
+ *   예약 행이다. 동시 요청이 한도를 함께 통과하지 못하게 한다.
+ * - `running`: 프로필 확인을 통과해 응답을 보낸 뒤(`after()`) 목록을 모으는 중.
+ * - 챌린지가 지워져도 비용 기록이 남도록 `challenge_id`는 `SET NULL`이다.
+ * - 평문 username과 Instagram 숫자 id는 남기지 않는다.
+ * - `role = member`면 수집이 끝날 때 `challenge_members`에 넣는다.
+ */
+export const scrapeJobs = pgTable("scrape_jobs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  accountHash: text("account_hash").notNull(),
+  challengeId: uuid("challenge_id").references(() => targetChallenges.id, { onDelete: "set null" }),
+  role: text("role", { enum: scrapeJobRole }).notNull(),
+  status: text("status", { enum: scrapeJobStatus }).notNull().default("starting"),
+  /** 비용 장부(백만분의 1달러). 예약 시 최대 비용, 끝나면 실제 요청 수 기준 비용. */
+  costMicroUsd: integer("cost_micro_usd").notNull(),
+  /** 요청 제한용 IP 해시. 헤더가 없으면 공용 값으로 묶어 같이 제한한다. */
+  requesterIpHash: text("requester_ip_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (table) => ({
+  challengeIdx: index("scrape_jobs_challenge_idx").on(table.challengeId),
+  createdIdx: index("scrape_jobs_created_idx").on(table.createdAt),
+  accountIdx: index("scrape_jobs_account_idx").on(table.accountHash),
+  ipIdx: index("scrape_jobs_ip_idx").on(table.requesterIpHash, table.createdAt),
+}));
+
+/** 챌린지 시작점. 로그인 참여자(`challenge_participants`) 대신 인스타 해시로 넣는다. */
+export const challengeMembers = pgTable("challenge_members", {
+  challengeId: uuid("challenge_id")
+    .notNull()
+    .references(() => targetChallenges.id, { onDelete: "cascade" }),
+  accountHash: text("account_hash").notNull(),
+  joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  pk: uniqueIndex("challenge_members_challenge_account_key").on(table.challengeId, table.accountHash),
 }));

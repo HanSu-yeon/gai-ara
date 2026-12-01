@@ -2,9 +2,6 @@ import Link from "next/link";
 import Image from "next/image";
 import { BrandHeader, Character } from "@/components/Brand";
 import { PublicChallengeEntry } from "@/components/PublicChallengeList";
-import { isBackendConfigured } from "@/lib/env";
-import { getDisplayName } from "@/lib/participants";
-import { getSessionParticipantId } from "@/lib/session";
 
 /**
  * 화면 01(첫 화면). 홈은 그래프를 보여주는 곳이 아니라 훅(hook)만
@@ -27,13 +24,9 @@ import { getSessionParticipantId } from "@/lib/session";
  * 알약은 "내 챌린지"(`/me`)가 쓰므로 한 화면에 같은 목적지 버튼이 두 개
  * 생기지 않는다. 이 섹션은 DB를 읽지 않는다.
  */
-export default async function LandingPage() {
-  let ready = false;
-  if (isBackendConfigured()) {
-    const participantId = await getSessionParticipantId();
-    if (participantId) ready = Boolean(await getDisplayName(participantId));
-  }
-  const createHref = ready ? "/create" : "/login?returnTo=/create";
+export default function LandingPage() {
+  // 2026-12-01 수집 그래프 v3: 로그인 없이 바로 만든다.
+  const createHref = "/create";
 
   return (
     <main className="brand-page landing-page">

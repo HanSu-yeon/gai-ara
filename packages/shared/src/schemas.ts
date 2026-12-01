@@ -336,3 +336,61 @@ export const sessionInfoSchema = z.object({
   hasDisplayName: z.boolean(),
 });
 export type SessionInfo = z.infer<typeof sessionInfoSchema>;
+
+/**
+ * 2026-12-01 수집 그래프 v3(`docs/03_Technical_Specs/04_SCRAPED_GRAPH_SPEC.md`).
+ * 로그인 없이 인스타 아이디만으로 챌린지를 만들고 참여한다.
+ */
+export const instagramUsernameInputSchema = z.string().trim().regex(/^@?[A-Za-z0-9._]{1,30}$/);
+
+export const createScrapedChallengeSchema = z.object({
+  displayName: z.string().trim().min(1).max(30),
+  targetUsername: instagramUsernameInputSchema,
+  myUsername: instagramUsernameInputSchema.optional(),
+});
+export type CreateScrapedChallengeInput = z.infer<typeof createScrapedChallengeSchema>;
+
+export const scrapeRejectReasonSchema = z.enum(["private", "not_found", "opted_out", "budget", "rate_limited", "upstream", "same_as_target"]);
+export type ScrapeRejectReason = z.infer<typeof scrapeRejectReasonSchema>;
+
+/** 참여한 사람에게만 보여주는 내 기준 결과. 공통 맞팔 수는 둘 다 수집됐을 때만 있다. */
+export const memberResultSchema = z.object({
+  distance: z.number().int().nonnegative().nullable(),
+  commonMutuals: z.number().int().nonnegative().nullable(),
+});
+export type MemberResult = z.infer<typeof memberResultSchema>;
+
+/**
+ * 참여 진행 상황. `running`이면 `jobIds`로 `POST /api/challenges/{token}/progress`를
+ * 다시 부른다. `rejected`의 reason은 입력한 계정 자신에 대한 것만 준다.
+ */
+export const joinProgressSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("running"), jobIds: z.array(z.string()) }),
+  z.object({ state: z.literal("done"), result: memberResultSchema.nullable() }),
+  z.object({ state: z.literal("rejected"), reason: scrapeRejectReasonSchema, message: z.string() }),
+  z.object({ state: z.literal("failed") }),
+]);
+export type JoinProgress = z.infer<typeof joinProgressSchema>;
+
+export const createScrapedChallengeResultSchema = z.object({
+  status: z.enum(["created", "duplicate"]),
+  token: z.string(),
+  displayName: z.string(),
+  /** 내 아이디를 함께 넣었을 때만 있다. */
+  join: joinProgressSchema.optional(),
+});
+export type CreateScrapedChallengeResult = z.infer<typeof createScrapedChallengeResultSchema>;
+
+export const joinScrapedChallengeSchema = z.object({ myUsername: instagramUsernameInputSchema });
+export const challengeProgressRequestSchema = z.object({ jobIds: z.array(z.string().uuid()).min(1).max(4) });
+
+export const scrapedChallengeInfoSchema = z.object({
+  displayName: z.string(),
+  targetInstagramUsernameMasked: z.string().nullable(),
+  status: z.enum(["searching", "found"]),
+  distance: z.number().int().nonnegative().nullable(),
+  participantCount: z.number().int().nonnegative(),
+});
+export type ScrapedChallengeInfo = z.infer<typeof scrapedChallengeInfoSchema>;
+
+export const optOutSchema = z.object({ username: instagramUsernameInputSchema });

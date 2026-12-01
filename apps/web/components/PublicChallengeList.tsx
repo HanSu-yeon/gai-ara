@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { TrackedLink } from "@/components/TrackedLink";
 import { listPublicChallenges } from "@/lib/challenges";
-import { computeChallengeProgressBatch } from "@/lib/graph-service";
 import { formatChallengeListStatus } from "@/lib/distance-copy";
 
 /**
@@ -14,9 +13,8 @@ import { formatChallengeListStatus } from "@/lib/distance-copy";
  * (자기가 만들었거나 참여한 챌린지를 모아 보는 `/me`는 별개다 — 거기서는
  * `is_public`과 무관하게 자기 것만 자기에게 보여준다.)
  *
- * **모든 user-created 챌린지를 자동으로 공개하지 않는다** — `is_public`을
- * 운영자가 직접 켠 챌린지만 `listPublicChallenges`가 돌려준다. 일반인
- * 대상으로 만든 챌린지는 기본값(false)이라 어느 화면에도 나타날 수 없다.
+ * 2026-12-01 결정으로 모든 챌린지가 공개다(`is_public` 기본값 true).
+ * 상태는 수집 그래프 v3가 저장해 둔 `result_distance`를 그대로 읽는다.
  *
  * 노출하는 값은 이미 공개 공유 링크(`/t/{token}`)가 보여주는 것과 정확히
  * 같은 범위다: 챌린지 토큰, 운영자가 공개로 지정한 대상 이름, 참여자 수,
@@ -63,11 +61,10 @@ export async function PublicChallengeList({ limit = CHALLENGE_LIST_PAGE_SIZE }: 
 
   const hasMore = rows.length > limit;
   const challenges = hasMore ? rows.slice(0, limit) : rows;
-  const progresses = await computeChallengeProgressBatch(challenges);
 
   return (
     <>
-      <ChallengeRows challenges={challenges} progresses={progresses} />
+      <ChallengeRows challenges={challenges} />
       {hasMore && (
         <Link href={`/challenges?limit=${limit + CHALLENGE_LIST_PAGE_SIZE}`} className="public-challenges-more mt-4">
           더보기
@@ -85,23 +82,25 @@ export async function PublicChallengeList({ limit = CHALLENGE_LIST_PAGE_SIZE }: 
  */
 export function ChallengeRows({
   challenges,
-  progresses,
 }: {
   challenges: ReadonlyArray<{
     token: string;
     displayName: string;
     targetInstagramUsernameMasked: string | null;
     participantCount: number;
+    /** 2026-12-01 v3: 저장된 수집 그래프 거리. null이면 찾는 중. */
+    resultDistance: number | null;
     /** `/me`에서만 쓴다 — 내가 만든 챌린지에 작은 표시를 붙인다. */
     isCreator?: boolean;
   }>;
-  progresses: ReadonlyArray<{ status: "searching" | "found"; distance: number | null }>;
 }) {
   return (
     <ul className="public-challenge-list">
-      {challenges.map((challenge, index) => {
-        const progress = progresses[index];
-        if (!progress) return null;
+      {challenges.map((challenge) => {
+        const progress = {
+          status: challenge.resultDistance === null ? ("searching" as const) : ("found" as const),
+          distance: challenge.resultDistance,
+        };
         return (
           <li key={challenge.token}>
             <TrackedLink

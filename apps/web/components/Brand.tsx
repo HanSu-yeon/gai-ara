@@ -20,7 +20,7 @@ export function Icon({ name, className = "" }: { name: "arrow" | "back" | "insta
  * 헤더 우측에 알약 두 개를 겹쳐 놓지 않는다. `home`("처음으로")이 이미
  * 우측을 쓰는 화면과 `/me` 자신에서는 `mine={false}`로 끈다.
  */
-export function BrandHeader({ back = false, home = false, mine = true }: { back?: boolean; home?: boolean; mine?: boolean }) {
+export function BrandHeader({ back = false, home = false, mine = false }: { back?: boolean; home?: boolean; mine?: boolean }) {
   return <header className={`brand-header ${back ? "center-logo" : ""}`}>{back && <Link className="back-button" href="/" aria-label="처음으로 돌아가기"><Icon name="back" /></Link>}<Link href="/" aria-label="가이 알아? 홈"><Image className="brand-logo" src="/assets/gai-ara_logo.png" width={150} height={50} priority alt="가이 알아?" /></Link>{!back && home && <Link className="small-link" href="/">처음으로<Icon name="arrow" /></Link>}{mine && !home && <TrackedLink className="small-link explore-link" href="/me" event="my_page_open">마이페이지</TrackedLink>}</header>;
 }
 export function Character({ kind = "wave", className = "" }: { kind?: "wave" | "search" | "heart" | "default" | "curious"; className?: string }) {

@@ -4,7 +4,6 @@ import { BrandHeader, Character } from "@/components/Brand";
 import { ChallengeRows } from "@/components/PublicChallengeList";
 import { TrackedLink } from "@/components/TrackedLink";
 import { listMyChallenges } from "@/lib/challenges";
-import { computeChallengeProgressBatch } from "@/lib/graph-service";
 import { isBackendConfigured } from "@/lib/env";
 import { getDisplayName } from "@/lib/participants";
 import { getSessionParticipantId } from "@/lib/session";
@@ -31,7 +30,7 @@ export const metadata = {
  * 세션 주인의 id로 조회한다. `is_public`과 무관하지만, 남의 챌린지를
  * 찾아보는 통로가 아니므로 `AGENTS.md` §1 원칙 3의 "challenge 전체 목록/
  * 탐색" 금지와 충돌하지 않는다. 진행 상황(status/distance)도 공개 목록과
- * 똑같이 `computeChallengeProgressBatch`로 계산한다 — 내 화면이라고 해서
+ * 똑같이 저장된 `result_distance`(수집 그래프 v3)를 읽는다 — 내 화면이라고 해서
  * 중간 경로 identity를 더 보여주지 않는다.
  *
  * `/create`·`/upload`·`/result`와 같은 이유로 로그인 + 표시 이름을 먼저
@@ -45,7 +44,6 @@ export default async function MyPage() {
   if (!participantId || !displayName) redirect(loginPathFor("/me"));
 
   const challenges = await listMyChallenges(participantId);
-  const progresses = await computeChallengeProgressBatch(challenges);
 
   return (
     <main className="brand-page">
@@ -68,7 +66,7 @@ export default async function MyPage() {
       ) : (
         <>
           <div className="my-challenge-list">
-            <ChallengeRows challenges={challenges} progresses={progresses} />
+            <ChallengeRows challenges={challenges} />
           </div>
           <Link href="/create" className="public-challenges-more mt-4">
             새 챌린지 만들기 →

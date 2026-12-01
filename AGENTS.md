@@ -39,6 +39,15 @@ trusted graph(`getAllEdges()` — 아래 두 edge source, 다른 규칙 추가 �
 거리 확인 공유 링크)은 삭제하지 않고 보존하되, 메인 사용자 여정에서는 `/create` →
 `/t/{token}`이 대신한다.
 
+**2026-12-01 수집 그래프 v3 — 위 모델의 데이터 입력과 로그인을 바꿨다.**
+챌린지 생성·참여에 로그인이 없고, 참여는 내 인스타 아이디만 입력한다. 서버가 입력된
+공개 계정의 맞팔을 HikerAPI로 수집해 하나의 전역 그래프(`ig_mutuals`)에 쌓고, 거리는
+`apps/web/lib/scrape-service.ts`가 계산해 `target_challenges.result_distance`에
+저장한다. 위에서 말한 `getAllEdges()`·`computeChallengeProgress`·로그인 참여자 모델은
+로그인 기반 v2 화면(`/result`, `/me` 등)에만 남는다. 모든 챌린지는 공개 목록에
+오른다. 상세는
+[docs/03_Technical_Specs/04_SCRAPED_GRAPH_SPEC.md](./docs/03_Technical_Specs/04_SCRAPED_GRAPH_SPEC.md).
+
 전체 소개와
 아키텍처 요약은 [README.md](./README.md)를, 기술 스택 선택 이유와 트레이드오프는
 [docs/03_Technical_Specs/00_DEVELOPMENT_PRINCIPLES.md](./docs/03_Technical_Specs/00_DEVELOPMENT_PRINCIPLES.md)를 먼저 읽는다.
@@ -58,6 +67,12 @@ packages/ig-parser/  Instagram export(ZIP) 파싱 + 맞팔(followers ∩ followi
 편의보다 우선하며, 상세 근거는 `00_DEVELOPMENT_PRINCIPLES.md` §3 참고.
 
 1. 원본 ZIP 파일은 서버로 전송하지 않는다 — 파싱은 브라우저에서 끝낸다.
+   **2026-12-01 수집 그래프 v3**: 챌린지의 주 경로는 ZIP이 아니라 서버 수집이다.
+   사용자가 직접 입력한 공개 계정(챌린지 대상, 참여자 본인)만 HikerAPI로 팔로워·팔로잉을
+   수집하고, 평문 목록은 요청 처리 중 메모리에만 두고 맞팔 해시만 저장한다
+   (`ig_mutuals`). 입력하지 않은 계정을 따라가며 수집하지 않는다. Instagram
+   쿠키·비밀번호는 받지 않는다. 누구나 `/opt-out`으로 자기 계정을 뺄 수 있다.
+   상세는 `docs/03_Technical_Specs/04_SCRAPED_GRAPH_SPEC.md`.
 2. 평문 username을 저장하지 않는다 — 서버 전용 pepper가 섞인 해시만 저장한다.
 3. 외부 Instagram 계정을 탐색·검색·열거할 수 있는 API는 만들지 않는다.
    단, 사용자가 정확한 username을 직접 알고 입력한 경우에 한해 그
@@ -76,14 +91,17 @@ packages/ig-parser/  Instagram export(ZIP) 파싱 + 맞팔(followers ∩ followi
    계정 존재 여부·가입 여부·외부 계정 목록·challenge start-set 참여자
    목록은 어떤 응답에도 노출하지 않는다. 사람을 찾아내는 디렉터리·자동완성·
    prefix 검색·전체/인기 계정 목록·challenge 전체 목록/탐색 API는 이
-   허용 범위에 포함되지 않으며 여전히 금지한다.
-   **단 하나의 예외**(2026-09-15 "홈 공개 챌린지 목록" 결정): 운영자가
-   `target_challenges.is_public`을 직접 켠 챌린지만 `/challenges` 한
-   화면에서 보여준다. 홈과 헤더(`BrandHeader`의 "챌린지 구경")에는 그
+   허용 범위에 포함되지 않으며 여전히 금지한다. 2026-12-01 v3부터 챌린지
+   생성·참여에 로그인이 없고, 참여는 내 인스타 아이디로 한다(본인 확인 없음).
+   응답에는 입력한 계정 자신의 상태(비공개, 없음)만 담고 다른 계정의 수집
+   여부는 담지 않는다.
+   **단 하나의 예외**(2026-09-15 "홈 공개 챌린지 목록" 결정, 2026-12-01
+   "모든 챌린지 공개" 결정으로 범위 확대): 모든 챌린지를 `/challenges` 한
+   화면에서 보여준다(`target_challenges.is_public` 기본값 true, 기존
+   챌린지도 전부 공개로 전환). 홈과 헤더(`BrandHeader`의 "챌린지 구경")에는 그
    화면으로 들어가는 버튼만 두고 목록을 직접 그리지 않으며, `/create`에는
-   목록을 노출하지 않는다. 기본값은
-   false이고 사용자용 공개 설정 UI는 만들지 않으므로, 사용자가 만든
-   일반인 대상 챌린지가 자동으로 목록에 오를 경로는 없다. 이 목록을
+   목록을 노출하지 않는다. 일반인 대상 챌린지도 표시 이름과 마스킹된
+   아이디로 목록에 오르므로, 만들기 화면에서 이를 미리 알린다. 이 목록을
    내보내는 공개 API 라우트도 만들지 않는다 — 서버 컴포넌트가 DB를 직접
    읽는다. 검색·필터·카테고리·랭킹·무한스크롤·target 자동완성은 이
    예외에 포함되지 않으며 여전히 금지한다.
@@ -100,6 +118,10 @@ packages/ig-parser/  Instagram export(ZIP) 파싱 + 맞팔(followers ∩ followi
    참고). 상세 근거는 `docs/01_Concept_Design/00_PRODUCT_DECISION_LOG.md`의
    2026-09-13 항목(edge 정의 최초 전환)과 2026-09-14 항목(두 source 통합 재도입,
    "섞지 않는다" 조항 폐기) 참고.
+   **2026-12-01 수집 그래프 v3**: 챌린지 거리 계산은 위 두 source 대신
+   `ig_mutuals`만 쓴다. 수집한 계정과 그 맞팔(followers ∩ following) 사이를 edge로
+   보고, 상대가 가입했는지는 따지지 않는다. 맞팔 조건은 그대로다. 위 두 source는
+   로그인 기반 v2 화면(`/result`, `/me` 등)에만 남는다.
 6. 정확한 위치(GPS, 주소)는 수집·저장하지 않는다. "연결된 세상" 시각화용으로는
    국가+도시 단위까지만 선택적으로 받고, 첫 진입이나 가입 과정에는 절대 끼워
    넣지 않는다(관계 하나가 생긴 직후에만 한 번 제안). 관계 데이터와 정밀 위치

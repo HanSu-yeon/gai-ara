@@ -1,0 +1,1 @@
+ALTER TABLE "target_challenges" ALTER COLUMN "is_public" SET DEFAULT true;

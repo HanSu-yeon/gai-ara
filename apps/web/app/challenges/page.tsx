@@ -64,9 +64,10 @@ export default async function PublicChallengesPage({
           <PublicChallengeList limit={limit} />
         </div>
       ) : null}
-      <Link href="/login?returnTo=/create" className="text-link text-xs mt-4">
+      <Link href="/create" className="text-link text-xs mt-4">
         찾고 싶은 사람이 따로 있나요? →
       </Link>
+      <Link href="/opt-out" className="text-link text-xs mt-2">내 계정을 빼고 싶어요</Link>
     </main>
   );
 }
