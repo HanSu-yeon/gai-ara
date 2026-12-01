@@ -379,7 +379,15 @@ export type MemberResult = z.infer<typeof memberResultSchema>;
  * 다시 부른다. `rejected`의 reason은 입력한 계정 자신에 대한 것만 준다.
  */
 export const joinProgressSchema = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("running"), jobIds: z.array(z.string()) }),
+  z.object({
+    state: z.literal("running"),
+    jobIds: z.array(z.string()),
+    /**
+     * 두 계정 수집은 끝났고 3다리 검사만 남았을 때의 중간 결과(1~2다리 기준).
+     * 화면은 이걸 먼저 보여주고 "3다리까지 더 찾아보고 있어요"를 띄운다.
+     */
+    partial: memberResultSchema.optional(),
+  }),
   z.object({ state: z.literal("done"), result: memberResultSchema.nullable() }),
   z.object({ state: z.literal("rejected"), reason: scrapeRejectReasonSchema, message: z.string() }),
   z.object({ state: z.literal("failed") }),

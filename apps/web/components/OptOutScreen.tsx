@@ -53,7 +53,7 @@ export default function OptOutScreen() {
               id="optOutUsername"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-              placeholder="예: @gai_ara"
+              placeholder="예: gai_ara"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}

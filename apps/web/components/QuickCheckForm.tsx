@@ -49,7 +49,7 @@ export function QuickCheckForm() {
         id="quickMyUsername"
         value={myUsername}
         onChange={(event) => { setMyUsername(event.target.value); setError(null); }}
-        placeholder="@my_id"
+        placeholder="예: my_id"
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
@@ -61,7 +61,7 @@ export function QuickCheckForm() {
         id="quickTargetUsername"
         value={targetUsername}
         onChange={(event) => { setTargetUsername(event.target.value); setError(null); }}
-        placeholder="@friend_id"
+        placeholder="예: friend_id"
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}

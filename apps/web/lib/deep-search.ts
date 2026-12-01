@@ -16,7 +16,7 @@ import { computeDistance, recomputeAllChallenges, reserveScrape, saveConfirmedMu
  * 다시 계산한다. A-x는 A를 수집할 때 이미 `ig_mutuals`에 들어 있다.
  *
  * 입력하지 않은 사람(x, y)의 팔로잉은 확인용으로만 읽고 저장하지 않는다. 결과로 남는 것은
- * 해시 쌍뿐이고 화면에는 거리만 나온다. 요청 수 상한(`DEEP_SEARCH_MAX_REQUESTS`, 기본 400)을 넘지 않고,
+ * 해시 쌍뿐이고 화면에는 거리만 나온다. 요청 수 상한(`DEEP_SEARCH_MAX_REQUESTS`, 기본 500)을 넘지 않고,
  * 시작 전에 상한만큼 비용을 예약한다.
  *
  * 2026-12-01 실측: ssssu_h - whats._.mean(팔로워 14만)은 2다리 안에서는 없었고, 이 방식으로
@@ -24,10 +24,11 @@ import { computeDistance, recomputeAllChallenges, reserveScrape, saveConfirmedMu
  */
 // 2026-12-01 실측: 팔로잉을 3페이지(약 600명)만 보면 중간 후보와 맞팔 확인이 잘려 200번을
 // 써도 못 찾았다(실험은 전체를 봐서 찾았다). Standard(요청당 $0.001)에서는 넉넉히 본다.
-const DEFAULT_MAX_REQUESTS = 400;
+const DEFAULT_MAX_REQUESTS = 500;
 const FOLLOWING_PAGES = 10;
-// 요청 400번을 라우트 시간(300초) 안에 끝내려고 8개씩 동시에 돈다(HikerAPI 한도 초당 15).
-const CONCURRENCY = 8;
+// 라우트 시간(300초) 안에, 그리고 기다림을 줄이려고 12개씩 동시에 돈다(HikerAPI 한도 초당 15).
+// 동시 실행이 늘면 상한 여유분도 늘어나므로 상한을 500으로 둔다(실제로는 약 370번에서 멈춘다).
+const CONCURRENCY = 12;
 
 export function isDeepSearchEnabled(): boolean {
   return process.env.DEEP_SEARCH_ENABLED === "true";
@@ -80,7 +81,7 @@ async function eachLimited<T>(items: T[], worker: (item: T) => Promise<void>, bu
 }
 
 /**
- * `after()` 안에서 두 계정 수집이 끝난 뒤 부른다. 2다리 안에 이미 길이 있으면 요청 없이
+ * `after()` 안에서 두 계정 수집이 끝난 뒤 부른다. 3다리 안에 이미 길이 있으면 요청 없이
  * 끝낸다. 실패해도 예외를 밖으로 던지지 않는다(작업 상태로 남긴다).
  */
 export async function runDeepSearch(jobId: string, memberUsername: string, targetUsername: string): Promise<void> {
@@ -93,7 +94,8 @@ export async function runDeepSearch(jobId: string, memberUsername: string, targe
 
   try {
     const current = await computeDistance([memberHash], targetHash);
-    if (current !== null && current <= 2) {
+    // 이미 3다리 이내 길을 알고 있으면(앞선 검사로 저장된 맞팔 등) 다시 찾지 않는다.
+    if (current !== null && current <= 3) {
       await finishDeepJob(jobId, "done", 0);
       return;
     }

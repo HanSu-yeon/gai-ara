@@ -83,7 +83,7 @@ export default function CreateChallengeScreen() {
             id="challengeTargetUsername"
             value={targetUsername}
             onChange={(event) => setTargetUsername(event.target.value)}
-            placeholder="예: @gai_ara"
+            placeholder="예: gai_ara"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}

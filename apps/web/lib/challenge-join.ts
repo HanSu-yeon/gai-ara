@@ -32,21 +32,29 @@ export async function advanceJoin(challengeId: string, targetHash: string, jobId
   const jobs = await getChallengeJobs(challengeId, jobIds);
   if (jobs.length === 0) return { state: "failed" };
 
-  const running: string[] = [];
+  const running: typeof jobs = [];
   let memberFailed = false;
   for (const job of jobs) {
     const state = await processJob(job.id);
     if (!state || state.state === "failed") {
       if (job.role === "member") memberFailed = true;
     } else if (state.state === "running") {
-      running.push(job.id);
+      running.push(job);
     }
   }
   if (memberFailed) return { state: "failed" };
-  // 끝난 작업도 목록에 남겨 둔다. 멤버 작업이 대상보다 먼저 끝나면, 남은 것만 돌려줄 경우
-  // 다음 요청에서 멤버 작업이 빠져 "내 결과"를 계산하지 못한다(2026-12-01 실측).
-  if (running.length > 0) return { state: "running", jobIds: jobs.map((job) => job.id) };
 
   const member = jobs.find((job) => job.role === "member");
+  // 끝난 작업도 목록에 남겨 둔다. 멤버 작업이 대상보다 먼저 끝나면, 남은 것만 돌려줄 경우
+  // 다음 요청에서 멤버 작업이 빠져 "내 결과"를 계산하지 못한다(2026-12-01 실측).
+  if (running.length > 0) {
+    const allIds = jobs.map((job) => job.id);
+    // 남은 게 3다리 검사뿐이면 1~2다리 결과를 먼저 돌려준다(2026-12-01, 3분 대기 체감 줄이기).
+    if (member && running.every((job) => job.role === "deep")) {
+      return { state: "running", jobIds: allIds, partial: await computeMemberResult(member.accountHash, targetHash) };
+    }
+    return { state: "running", jobIds: allIds };
+  }
+
   return { state: "done", result: member ? await computeMemberResult(member.accountHash, targetHash) : null };
 }

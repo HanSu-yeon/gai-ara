@@ -15,7 +15,7 @@ type LoadStatus = "loading" | "not-found" | "error" | "ready";
 type JoinState =
   | { kind: "form"; error: string | null }
   | { kind: "submitting" }
-  | { kind: "running"; jobIds: string[] }
+  | { kind: "running"; jobIds: string[]; partial?: MemberResult }
   | { kind: "done"; result: MemberResult | null }
   | { kind: "failed"; message: string };
 
@@ -61,7 +61,7 @@ export default function TargetChallengeScreen() {
 
   const applyProgress = useCallback(
     (progress: JoinProgress) => {
-      if (progress.state === "running") setJoin({ kind: "running", jobIds: progress.jobIds });
+      if (progress.state === "running") setJoin({ kind: "running", jobIds: progress.jobIds, partial: progress.partial });
       else if (progress.state === "done") {
         setJoin({ kind: "done", result: progress.result });
         trackEvent("challenge_join_done", { found: progress.result?.distance != null });
@@ -113,7 +113,7 @@ export default function TargetChallengeScreen() {
         if (pollErrors.current >= MAX_POLL_ERRORS) {
           setJoin({ kind: "failed", message: err instanceof Error ? err.message : "잠시 문제가 생겼어요." });
         } else {
-          setJoin({ kind: "running", jobIds: join.jobIds });
+          setJoin({ kind: "running", jobIds: join.jobIds, partial: join.partial });
         }
       }
     }, POLL_INTERVAL_MS);
@@ -180,6 +180,7 @@ export default function TargetChallengeScreen() {
 
   const found = info.status === "found" && info.distance !== null;
   const isPrivate = info.visibility === "private";
+  const stillSearching = join.kind === "running" || join.kind === "submitting";
   const headline = found ? formatConnectionHeadline(info.distance as number) : null;
 
   return (
@@ -219,16 +220,20 @@ export default function TargetChallengeScreen() {
             )}
           </h1>
           <TargetMaskedUsername masked={info.targetInstagramUsernameMasked} displayName={info.displayName} />
-          <p className="subtitle">{isPrivate ? "2다리 안에서는 아직 길을 못 찾았어요." : "아직 가는 길을 찾고 있어요."}</p>
           {/*
-            2026-12-01 — 실시간으로는 입력한 두 계정만 수집해 1~2다리까지 찾고, 3다리 이상은
-            다른 사람들이 확인하며 쌓인 데이터로만 찾는다. "없음"이 끝이 아니라는 걸 알린다.
+            수집·3다리 검사가 아직 진행 중이면 "못 찾았다"고 먼저 말하지 않는다(2026-12-01,
+            검사 중에 제목이 "2다리 안에서 못 찾았어요"로 보여 끝난 줄 알았다는 피드백).
           */}
-          <p className="status-caption">
-            지금은 서로 맞팔이거나 같이 아는 사람이 있는지까지 찾아요.
-            <br />
-            친구들이 확인할수록 3다리, 4다리 길도 찾을 수 있어요.
-          </p>
+          {stillSearching ? (
+            <p className="subtitle">길을 찾고 있어요.</p>
+          ) : (
+            <>
+              <p className="subtitle">{isPrivate ? "아직 길을 못 찾았어요." : "아직 가는 길을 찾고 있어요."}</p>
+              <p className="status-caption">
+                친구들이 확인할수록 더 먼 길도 찾을 수 있어요.
+              </p>
+            </>
+          )}
         </>
       )}
       {!isPrivate && <p className="status-caption">{info.participantCount}명이 연결을 보탰어요.</p>}
@@ -266,6 +271,23 @@ function JoinSection({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   displayName: string;
 }) {
+  if (join.kind === "running" && join.partial) {
+    // 1~2다리 결과를 먼저 보여주고, 3다리 검사는 이어서 기다린다.
+    return (
+      <>
+        <MemberResultNote result={join.partial} displayName={displayName} />
+        <section className="analysis-state mt-4" role="status" aria-live="polite">
+          <div className="progress-track" />
+          <p className="status-caption">
+            3다리까지 더 찾아보고 있어요…
+            <br />
+            1~2분 더 걸려요. 화면을 닫지 말고 기다려주세요.
+          </p>
+          <AdfitBanner slot="wait" className="mt-4" />
+        </section>
+      </>
+    );
+  }
   if (join.kind === "running" || join.kind === "submitting") {
     return (
       <section className="analysis-state mt-5" role="status" aria-live="polite">
@@ -302,7 +324,7 @@ function JoinSection({
         id="joinMyUsername"
         value={myUsername}
         onChange={(event) => onUsernameChange(event.target.value)}
-        placeholder="예: @gai_ara"
+        placeholder="예: gai_ara"
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
