@@ -219,7 +219,16 @@ export default function TargetChallengeScreen() {
             )}
           </h1>
           <TargetMaskedUsername masked={info.targetInstagramUsernameMasked} displayName={info.displayName} />
-          <p className="subtitle">아직 가는 길을 찾고 있어요.</p>
+          <p className="subtitle">{isPrivate ? "2다리 안에서는 아직 길을 못 찾았어요." : "아직 가는 길을 찾고 있어요."}</p>
+          {/*
+            2026-12-01 — 실시간으로는 입력한 두 계정만 수집해 1~2다리까지 찾고, 3다리 이상은
+            다른 사람들이 확인하며 쌓인 데이터로만 찾는다. "없음"이 끝이 아니라는 걸 알린다.
+          */}
+          <p className="status-caption">
+            지금은 서로 맞팔이거나 같이 아는 사람이 있는지까지 찾아요.
+            <br />
+            친구들이 확인할수록 3다리, 4다리 길도 찾을 수 있어요.
+          </p>
         </>
       )}
       {!isPrivate && <p className="status-caption">{info.participantCount}명이 연결을 보탰어요.</p>}
@@ -317,21 +326,20 @@ function JoinSection({
 
 /**
  * 참여한 사람에게만 보이는 내 기준 결과. 공통 맞팔 수는 대상과 나 둘 다 수집돼
- * 있을 때만 나온다. 길이 없으면 실패처럼 보이지 않게 다음 행동(공유)을 권한다.
+ * 있을 때만 나온다. 길이 없으면 실패처럼 보이지 않게, 실시간으로는 2다리까지 찾고
+ * 3다리 이상은 쌓인 데이터로 찾는다는 걸 알린다.
  */
 function MemberResultNote({ result, displayName }: { result: MemberResult | null; displayName: string }) {
   if (!result) return <p className="viewer-distance-note mt-5">연결을 보탰어요.</p>;
   return (
     <div className="mt-5">
-      {result.distance !== null ? (
+      {/* 길이 없을 때는 위 제목과 안내가 이미 설명하므로 같은 말을 반복하지 않는다. */}
+      {result.distance !== null && (
         <p className="viewer-distance-note">나는 {formatConnectionPhrase(result.distance)}</p>
-      ) : (
-        <p className="viewer-distance-note">아직 나에게서 {displayName}까지 가는 길은 없어요.</p>
       )}
       {result.commonMutuals !== null && result.commonMutuals > 0 && (
         <p className="status-caption">{displayName}님과 같이 아는 사람이 {result.commonMutuals}명 있어요.</p>
       )}
-      <p className="status-caption">친구가 연결을 보태면 길이 더 열릴 수 있어요.</p>
     </div>
   );
 }
