@@ -9,7 +9,7 @@ const MEMBER_MESSAGES: Record<ScrapeRejectReason, string> = {
   private: "비공개 계정은 연결을 찾을 수 없어요. 공개 계정으로 바꾸면 참여할 수 있어요.",
   not_found: "그 아이디의 인스타 계정을 찾지 못했어요. 아이디를 다시 확인해주세요.",
   opted_out: "이 계정은 수집하지 않도록 요청된 계정이에요.",
-  budget: "오늘 찾을 수 있는 양이 다 찼어요. 내일 다시 시도해주세요.",
+  budget: "오늘 준비한 양을 다 썼어요. 내일 다시 시도해주세요.",
   rate_limited: "오늘은 더 찾을 수 없어요. 내일 다시 시도해주세요.",
   upstream: "인스타 정보를 불러오지 못했어요. 잠시 후 다시 시도해주세요.",
   same_as_target: "대상과 내 아이디가 같아요.",
