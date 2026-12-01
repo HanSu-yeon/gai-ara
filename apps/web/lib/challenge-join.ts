@@ -1,5 +1,5 @@
 import type { JoinProgress } from "@gai-ara/shared";
-import { computeMemberResult, getChallengeJobs, processJob, type EnsureResult } from "./scrape-service";
+import { computeMemberResult, getChallengeJobs, processJob, recordReadyMember, type EnsureResult } from "./scrape-service";
 import { rejectMessage } from "./scrape-messages";
 
 /**
@@ -9,6 +9,7 @@ import { rejectMessage } from "./scrape-messages";
  * 거절되면 그 이유만 돌려준다.
  */
 export async function toJoinProgress(
+  challengeId: string,
   target: EnsureResult | null,
   member: EnsureResult,
   targetHash: string,
@@ -17,7 +18,12 @@ export async function toJoinProgress(
     return { state: "rejected", reason: member.reason, message: rejectMessage(member.reason, "member") };
   }
   const jobIds = [target, member].flatMap((result) => (result?.kind === "job" ? [result.jobId] : []));
-  if (jobIds.length > 0) return { state: "running", jobIds };
+  if (jobIds.length > 0) {
+    // 내 계정은 이미 수집돼 있고 대상만 모으는 중이면, 나중에 "내 결과"를 계산할 수
+    // 있도록 끝난 멤버 기록을 남겨 함께 묻게 한다(2026-12-01 실서비스에서 발견).
+    if (member.kind === "ready") jobIds.push(await recordReadyMember(challengeId, member.hash));
+    return { state: "running", jobIds };
+  }
   return { state: "done", result: await computeMemberResult(member.hash, targetHash) };
 }
 

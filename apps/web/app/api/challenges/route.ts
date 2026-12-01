@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     visibility: challenge.visibility,
     token: created.token,
     displayName: challenge.displayName,
-    join: member ? await toJoinProgress(target, member, targetHash) : undefined,
+    join: member ? await toJoinProgress(challenge.id, target, member, targetHash) : undefined,
   };
   return NextResponse.json(body);
 }

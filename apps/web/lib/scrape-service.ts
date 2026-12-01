@@ -466,6 +466,18 @@ export async function optOutAccount(username: string): Promise<void> {
   await recomputeAllChallenges();
 }
 
+/**
+ * 이미 수집된 계정으로 참여했을 때 남기는 끝난 멤버 기록(비용 0). 대상 수집이 아직
+ * 진행 중이면 진행 상황 요청이 이 기록으로 "내 결과"를 계산한다.
+ */
+export async function recordReadyMember(challengeId: string, accountHash: string): Promise<string> {
+  const [job] = await getDb()
+    .insert(scrapeJobs)
+    .values({ accountHash, challengeId, role: "member", status: "done", costMicroUsd: 0, requesterIpHash: UNKNOWN_IP, finishedAt: new Date() })
+    .returning({ id: scrapeJobs.id });
+  return job!.id;
+}
+
 /** 이 챌린지에 속한 작업만 돌려준다(남의 챌린지 작업 id로 상태를 엿보지 못하게). */
 export async function getChallengeJobs(challengeId: string, jobIds: string[]) {
   return getDb()

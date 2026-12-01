@@ -100,7 +100,7 @@ export type Relation = "followers" | "following";
 /**
  * 팔로워 또는 팔로잉 목록을 페이지를 넘기며 모은다. HikerAPI 커서는 금방 만료되므로
  * 다음 페이지를 바로 이어서 요청한다. 반환하는 `requests`로 실제 비용을 계산한다.
- * 중간에 실패하면 예외로 올린다(일부만 모인 목록을 "전부"로 저장하지 않기 위해).
+ * 첫 페이지가 실패하면 예외로 올리고, 뒤쪽 페이지가 실패하면 그때까지 모은 목록을 쓴다.
  */
 export async function collectRelationUsernames(
   userId: string,
@@ -118,7 +118,11 @@ export async function collectRelationUsernames(
     requests += 1;
     if (status !== 200) {
       console.warn(`[hiker] ${relation} page ${requests} returned status ${status}`);
-      throw new HikerError(`HikerAPI ${relation} 조회 실패 (${status})`);
+      // 첫 페이지부터 안 되면 목록을 못 받은 것이라 실패로 본다. 뒤쪽 페이지는 커서가
+      // 만료되거나 Instagram이 목록을 끊어서 404가 날 때가 있다(2026-12-01 실측, page 4).
+      // 이때는 이미 모은 사람만 쓴다 — 맞팔이 일부 빠질 뿐 잘못된 연결은 생기지 않는다.
+      if (requests === 1) throw new HikerError(`HikerAPI ${relation} 조회 실패 (${status})`);
+      break;
     }
 
     const page = body as { response?: { users?: Array<{ username?: unknown }> }; next_page_id?: unknown } | null;

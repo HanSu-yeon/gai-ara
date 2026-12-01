@@ -43,5 +43,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     requesterIpHash,
   });
   if (member.kind === "rejected") return rejectResponse(member.reason, "member");
-  return NextResponse.json(await toJoinProgress(null, member, challenge.targetInstagramUsernameHash));
+  return NextResponse.json(await toJoinProgress(challenge.id, null, member, challenge.targetInstagramUsernameHash));
 }
