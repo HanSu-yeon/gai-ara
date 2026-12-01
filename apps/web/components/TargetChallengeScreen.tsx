@@ -273,7 +273,7 @@ function JoinSection({
       <section className="analysis-state mt-5" role="status" aria-live="polite">
         <div className="progress-track" />
         <p className="status-caption">
-          {join.kind === "submitting" ? "인스타 계정을 확인하고 있어요…" : "서로 팔로우하는 사람을 모으고 있어요…"}
+          {join.kind === "submitting" ? "인스타 계정을 확인하고 있어요…" : "찾아보고 있어요…"}
           <br />
           몇 분 걸릴 수 있어요. 화면을 닫아도 결과는 반영돼요.
         </p>
